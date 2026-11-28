@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from src.config.paths import DATA_DIR
 from src.i18n import _
+from src.utils.json_utils import quarantine_file
 
 
 if TYPE_CHECKING:
@@ -64,13 +65,8 @@ def _read_history(hist_file) -> list | None:
             return history
     except ValueError:
         pass
-    bad = hist_file.with_name(hist_file.name + ".bad")
-    n = 0
-    while bad.exists():
-        n += 1
-        bad = hist_file.with_name(f"{hist_file.name}.bad.{n}")
     try:
-        os.replace(hist_file, bad)
+        bad = quarantine_file(hist_file)
     except OSError:
         return None
     logger.warning(f"Drop history was damaged; moved it to {bad.name} and started a new one")

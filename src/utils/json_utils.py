@@ -180,8 +180,11 @@ def json_load(path: Path, defaults: _JSON_T, *, merge: bool = True) -> _JSON_T:
     if path.exists():
         try:
             with open(path, encoding="utf8") as file:
-                combined: JsonType = _remove_missing(json.load(file, object_hook=_deserialize))
-        except json.JSONDecodeError as e:
+                loaded = json.load(file, object_hook=_deserialize)
+            if not isinstance(loaded, dict):
+                raise ValueError(f"{path.name} does not contain a JSON object")
+            combined: JsonType = _remove_missing(loaded)
+        except (ValueError, TypeError, KeyError) as e:  # JSONDecodeError and bad UTF-8 are ValueErrors
             # A truncated/corrupt file (e.g. a write interrupted mid-flush)
             # used to raise here and propagate up to whatever caller's own
             # try/except swallowed it — silently freezing that file's cached
@@ -189,7 +192,12 @@ def json_load(path: Path, defaults: _JSON_T, *, merge: bool = True) -> _JSON_T:
             # exception before ever reaching the code that would rewrite it.
             # Falling back to defaults, same as the file-doesn't-exist path,
             # lets the next successful save heal it instead.
-            logger.warning(f"Corrupt JSON in {path}, falling back to defaults: {e}")
+            # Kept as .bad so the next save can't silently replace what the user had.
+            try:
+                moved = quarantine_file(path)
+                logger.warning(f"Corrupt JSON in {path} ({e}); moved it to {moved.name}, using defaults")
+            except OSError:
+                logger.warning(f"Corrupt JSON in {path}, falling back to defaults: {e}")
             combined = defaults_dict
         else:
             if merge:
@@ -217,6 +225,19 @@ def json_save(
     try:
         with open(tmp, "w", encoding="utf8") as file:
             json.dump(contents, file, default=_serialize, sort_keys=sort, indent=indent)
+            file.flush()
+            os.fsync(file.fileno())
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def quarantine_file(path: Path) -> Path:
+    """Move an unreadable file aside as <name>.bad (or .bad.N) so it is never overwritten."""
+    target = path.with_name(f"{path.name}.bad")
+    number = 1
+    while target.exists():
+        target = path.with_name(f"{path.name}.bad.{number}")
+        number += 1
+    os.replace(path, target)
+    return target
