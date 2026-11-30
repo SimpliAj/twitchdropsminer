@@ -27,7 +27,7 @@ An independently maintained fork of [rangermix/TwitchDropsMiner](https://github.
 - 🎁 **Reward campaigns** — sitewide Twitch rewards such as the GTA VI daily chest are mined like drops ([details](../../wiki/Reward-Campaigns))
 - 🎯 **Auto-betting** — optional prediction bets with four strategies, per-channel overrides and a net result in Analytics ([details](../../wiki/Predictions))
 - 💾 **Backup / Restore** — export and import all accounts and settings in **Settings → System** ([details](../../wiki/Backup-Restore))
-- 🚫 **Fine-grained filters** — blacklist games, drop names or drop IDs, ignore single campaigns
+- 🚫 **Fine-grained filters** — blacklist drop names or drop IDs, ignore single campaigns, or blacklist a whole game (also its future campaigns) right from its Inventory card
 - 🤖 **Discord** — a bot with live embeds and slash commands, or plain webhooks
 - 🐳 **Docker-ready** — multi-arch images (`amd64`, `arm64`)
 
