@@ -665,7 +665,7 @@ class DashboardView(discord.ui.View):
         if not pairing:
             await interaction.response.send_message("❌ No dashboard linked.", ephemeral=True)
             return
-        await interaction.response.defer_update()
+        await interaction.response.defer()
         try:
             async with aiohttp.ClientSession() as session:
                 status = await api_get(session, pairing["url"], pairing["token"], "/api/status")
@@ -684,7 +684,7 @@ class DashboardView(discord.ui.View):
         if not pairing:
             await interaction.response.send_message("❌ No dashboard linked.", ephemeral=True)
             return
-        await interaction.response.defer_update()
+        await interaction.response.defer()
         try:
             async with aiohttp.ClientSession() as session:
                 await api_post(session, pairing["url"], pairing["token"], "/api/idle-watch/switch", {})
@@ -761,7 +761,7 @@ class DashboardView(discord.ui.View):
         if not pairing:
             await interaction.response.send_message("❌ No dashboard linked.", ephemeral=True)
             return
-        await interaction.response.defer_update()
+        await interaction.response.defer()
         try:
             async with aiohttp.ClientSession() as session:
                 new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
