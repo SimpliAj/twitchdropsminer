@@ -9,7 +9,6 @@ import secrets
 import time
 from datetime import datetime, timezone
 
-
 from src.config.paths import DATA_DIR, IS_FROZEN, PROJECT_ROOT
 from src.utils.json_utils import json_load, json_save
 from src.version import __version__
