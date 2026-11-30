@@ -138,8 +138,6 @@ def v2(embed: discord.Embed, view: discord.ui.View | None = None) -> discord.ui.
     layout = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=embed.colour or COLOR_TWITCH)
     title = embed.title or ""
-    if title and embed.url:
-        title = f"[{title}]({embed.url})"
     head = "\n".join(x for x in (f"## {title}" if title else "", embed.description or "") if x)
     if embed.thumbnail and embed.thumbnail.url and head:
         box.add_item(discord.ui.Section(discord.ui.TextDisplay(head), accessory=discord.ui.Thumbnail(embed.thumbnail.url)))
@@ -150,6 +148,8 @@ def v2(embed: discord.Embed, view: discord.ui.View | None = None) -> discord.ui.
         box.add_item(discord.ui.TextDisplay(f"**{field.name}**\n{field.value}"))
     if embed.image and embed.image.url:
         box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(embed.image.url)))
+    if embed.url:
+        box.add_item(discord.ui.ActionRow(discord.ui.Button(label="Open", url=embed.url)))
     if view is not None:
         rows: dict[int, list] = {}
         for item in list(view.children):
@@ -165,6 +165,57 @@ def v2(embed: discord.Embed, view: discord.ui.View | None = None) -> discord.ui.
         footer = f"{footer} · <t:{int(embed.timestamp.timestamp())}:R>" if footer else f"<t:{int(embed.timestamp.timestamp())}:R>"
     if footer:
         box.add_item(discord.ui.TextDisplay(f"-# {footer}"))
+    layout.add_item(box)
+    return layout
+
+
+GITHUB_URL = "https://github.com/SimpliAj/twitchdropsminer"
+
+
+def live_stats_layout(
+    total_drops: int, today_drops: int, total_cp: int, cp_today: int, online: int, miners: int,
+    wins: int, losses: int, net: int, staked: int, strategy: str | None,
+    extra: discord.ui.View | None = None,
+) -> discord.ui.LayoutView:
+    """The public live stats card (Components V2)."""
+    layout = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=COLOR_TWITCH)
+    head = (
+        "## 📊 TwitchDropsMiner\n"
+        f"-# Live stats from all linked miners · 🟢 {online} of {miners} online"
+    )
+    if client.user and client.user.display_avatar:
+        box.add_item(discord.ui.Section(discord.ui.TextDisplay(head), accessory=discord.ui.Thumbnail(client.user.display_avatar.url)))
+    else:
+        box.add_item(discord.ui.TextDisplay(head))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay(
+        f"🎁 **Drops**\n**{today_drops:,}** today · {total_drops:,} total\n\n"
+        f"💰 **Channel points**\n**{cp_today:,}** today · {total_cp:,} total"
+    ))
+    if wins + losses:
+        sign = "+" if net >= 0 else "−"
+        lines = (
+            f"🎲 **Predictions**\n✅ {wins:,} won · ❌ {losses:,} lost · {wins * 100 // (wins + losses)}% win rate\n"
+            f"Net **{sign}{abs(net):,}** pts from {staked:,} staked"
+        )
+        if strategy:
+            lines += f" · most used: {strategy.replace('_', ' ').title()}"
+        box.add_item(discord.ui.Separator(visible=False))
+        box.add_item(discord.ui.TextDisplay(lines))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.ActionRow(
+        discord.ui.Button(label="GitHub", url=GITHUB_URL, emoji="⭐"),
+        discord.ui.Button(label="Download", url=f"{GITHUB_URL}/releases/latest", emoji="⬇️"),
+        discord.ui.Button(label="Wiki", url=f"{GITHUB_URL}/wiki", emoji="📖"),
+    ))
+    if extra is not None:
+        items = list(extra.children)
+        for item in items:
+            extra.remove_item(item)
+        if items:
+            box.add_item(discord.ui.ActionRow(*items))
+    box.add_item(discord.ui.TextDisplay(f"-# Updated <t:{int(datetime.now(timezone.utc).timestamp())}:R> · refreshes every 30 min"))
     layout.add_item(box)
     return layout
 
@@ -496,14 +547,14 @@ class DashboardView(discord.ui.View):
 class TwitchDropsBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.default()
-        super().__init__(intents=intents)
+        # Components V2 text pings like normal messages; streamer-chosen titles must never ping anyone
+        super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
         self.tree = app_commands.CommandTree(self)
         self.users_data: dict = {}
         self._live_stats_messages: dict[int, int] = load_live_stats()
         self._live_stats_last_update: float = 0.0
 
-    async def _build_global_stats(self, session: aiohttp.ClientSession, owner_uid: str | None = None) -> discord.Embed:
-        GITHUB_URL = "https://github.com/SimpliAj/twitchdropsminer"
+    async def _build_global_stats(self, session: aiohttp.ClientSession, owner_uid: str | None = None, extra: discord.ui.View | None = None) -> discord.ui.LayoutView:
         total_drops = 0
         today_drops = 0
         from zoneinfo import ZoneInfo
@@ -516,11 +567,14 @@ class TwitchDropsBot(discord.Client):
         pred_net = 0
         pred_total_bet = 0
         strategy_counter: Counter = Counter()
+        online = 0
+        miners = 0
 
         # Only iterate the requesting user's pairings (or all if no owner specified)
         source = {owner_uid: self.users_data[owner_uid]} if owner_uid and owner_uid in self.users_data else self.users_data
         for uid, pairings_dict in source.items():
             for name, pairing in pairings_dict.items():
+                miners += 1
                 try:
                     # /api/drops-history is capped at 500 entries, so it can't be
                     # used for the lifetime total once an account passes that many
@@ -528,6 +582,7 @@ class TwitchDropsBot(discord.Client):
                     # uncapped counter instead, and only fall back to len(history)
                     # for "today" since that stays well under the cap.
                     stats = await api_get(session, pairing["url"], pairing["token"], "/api/stats")
+                    online += 1
                     if isinstance(stats, dict):
                         total_drops += stats.get("total_claims", 0)
                     history = await api_get(session, pairing["url"], pairing["token"], "/api/drops-history")
@@ -556,29 +611,11 @@ class TwitchDropsBot(discord.Client):
                 except Exception:
                     pass
 
-        desc = (
-            f"🎁  **{total_drops}** drops total  ·  **{today_drops}** today\n"
-            f"💰  **{total_cp:,}** pts total  ·  **{cp_today_total:,}** today\n\n"
-            f"[View on GitHub]({GITHUB_URL})"
+        return live_stats_layout(
+            total_drops, today_drops, total_cp, cp_today_total, online, miners,
+            pred_wins, pred_losses, pred_net, pred_total_bet,
+            strategy_counter.most_common(1)[0][0] if strategy_counter else None, extra,
         )
-        embed = discord.Embed(
-            title="📊 TwitchDropsMiner — Live Stats",
-            url=GITHUB_URL,
-            description=desc,
-            color=COLOR_TWITCH,
-        )
-        if pred_wins + pred_losses > 0:
-            total_resolved = pred_wins + pred_losses
-            win_rate = int(pred_wins / total_resolved * 100)
-            net_str = f"+{pred_net:,}" if pred_net >= 0 else f"{pred_net:,}"
-            top_strategy = strategy_counter.most_common(1)[0][0] if strategy_counter else None
-            pred_val = f"✅ {pred_wins}W / ❌ {pred_losses}L  ·  {win_rate}%\nNet: **{net_str} pts**  ·  Bet: {pred_total_bet:,}"
-            if top_strategy:
-                pred_val += f"\nStrategy: **{top_strategy}**"
-            embed.add_field(name="🎲 Predictions", value=pred_val, inline=False)
-        embed.set_footer(text="Auto-updates every 30 min")
-        embed.timestamp = datetime.now(timezone.utc)
-        return embed
 
     async def setup_hook(self):
         self.users_data = load_pairings()
@@ -910,7 +947,7 @@ class TwitchDropsBot(discord.Client):
             now = _time.monotonic()
             if self._live_stats_messages and (now - self._live_stats_last_update) >= 1800:
                 async with aiohttp.ClientSession() as s2:
-                    stats_embed = await self._build_global_stats(s2)
+                    stats_view = await self._build_global_stats(s2)
                 for ch_id, msg_id in list(self._live_stats_messages.items()):
                     ch = self.get_channel(ch_id)
                     if ch is None:
@@ -922,10 +959,10 @@ class TwitchDropsBot(discord.Client):
                         try:
                             msg = await ch.fetch_message(msg_id)
                             try:
-                                await msg.edit(view=v2(stats_embed))
+                                await msg.edit(view=stats_view)
                             except discord.HTTPException:
                                 # an old embed message can't become a Components V2 one: replace it
-                                new_msg = await ch.send(view=v2(stats_embed))
+                                new_msg = await ch.send(view=stats_view)
                                 await msg.delete()
                                 self._live_stats_messages[ch_id] = new_msg.id
                                 save_live_stats(self._live_stats_messages)
@@ -1205,8 +1242,8 @@ def register_commands(bot: TwitchDropsBot):
                 return
             await interaction.response.defer(ephemeral=True)
             async with aiohttp.ClientSession() as session:
-                embed = await bot._build_global_stats(session, str(interaction.user.id))
-            msg = await interaction.channel.send(view=v2(embed))
+                stats_view = await bot._build_global_stats(session)
+            msg = await interaction.channel.send(view=stats_view)
             bot._live_stats_messages[interaction.channel_id] = msg.id
             save_live_stats(bot._live_stats_messages)
             await interaction.followup.send("✅ Live stats posted — auto-updates every 30 min.", ephemeral=True)
@@ -1218,8 +1255,8 @@ def register_commands(bot: TwitchDropsBot):
                 return
             await interaction.response.defer()
             async with aiohttp.ClientSession() as session:
-                embed = await bot._build_global_stats(session, str(interaction.user.id))
-            await interaction.message.edit(view=v2(embed, self))
+                stats_view = await bot._build_global_stats(session, extra=self)
+            await interaction.message.edit(view=stats_view)
 
     @bot.tree.command(name="devpanel", description="Developer panel — restricted")
     async def cmd_devpanel(interaction: discord.Interaction):
@@ -1228,9 +1265,8 @@ def register_commands(bot: TwitchDropsBot):
             return
         await interaction.response.defer(ephemeral=True)
         async with aiohttp.ClientSession() as session:
-            embed = await bot._build_global_stats(session, str(interaction.user.id))
-        view = DevPanelView()
-        await interaction.followup.send(view=v2(embed, view), ephemeral=True)
+            stats_view = await bot._build_global_stats(session, extra=DevPanelView())
+        await interaction.followup.send(view=stats_view, ephemeral=True)
 
 
 if __name__ == "__main__":
