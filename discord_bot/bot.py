@@ -1,3 +1,4 @@
+import asyncio
 import os
 import json
 import logging
@@ -589,55 +590,66 @@ class TwitchDropsBot(discord.Client):
 
         # Only iterate the requesting user's pairings (or all if no owner specified)
         source = {owner_uid: self.users_data[owner_uid]} if owner_uid and owner_uid in self.users_data else self.users_data
-        changed = False
-        for uid, pairings_dict in source.items():
-            for name, pairing in (pairings_dict or {}).items():
-                if not isinstance(pairing, dict) or not pairing.get("url"):
+        async def fetch(pairing: dict) -> tuple[dict | None, int]:
+            """(fresh snapshot, drops today) from one miner; (None, 0) when it doesn't answer."""
+            try:
+                # /api/stats has the uncapped lifetime total (drops-history keeps 500)
+                stats, history, pred_data = await asyncio.wait_for(asyncio.gather(
+                    api_get(session, pairing["url"], pairing["token"], "/api/stats"),
+                    api_get(session, pairing["url"], pairing["token"], "/api/drops-history"),
+                    api_get(session, pairing["url"], pairing["token"], "/api/predictions"),
+                ), timeout=8)
+            except Exception:
+                return None, 0
+            snap = {"drops": _num(stats.get("total_claims")) if isinstance(stats, dict) else 0,
+                    "wins": 0, "losses": 0, "net": 0, "staked": 0, "strategies": {}}
+            preds = pred_data.get("predictions", []) if isinstance(pred_data, dict) else []
+            for pr in (preds if isinstance(preds, list) else [])[:5000]:
+                if not isinstance(pr, dict):
                     continue
-                miners += 1
-                try:
-                    # /api/stats has the uncapped lifetime total (drops-history keeps 500)
-                    stats = await api_get(session, pairing["url"], pairing["token"], "/api/stats")
-                    history = await api_get(session, pairing["url"], pairing["token"], "/api/drops-history")
-                    pred_data = await api_get(session, pairing["url"], pairing["token"], "/api/predictions")
-                    snap = {"drops": _num(stats.get("total_claims")) if isinstance(stats, dict) else 0,
-                            "wins": 0, "losses": 0, "net": 0, "staked": 0, "strategies": {}}
-                    preds = pred_data.get("predictions", []) if isinstance(pred_data, dict) else []
-                    for pr in (preds if isinstance(preds, list) else [])[:5000]:
-                        if not isinstance(pr, dict):
-                            continue
-                        if isinstance(pr.get("strategy"), str) and pr["strategy"]:
-                            snap["strategies"][pr["strategy"]] = snap["strategies"].get(pr["strategy"], 0) + 1
-                        bet = _num(pr.get("points_bet"))
-                        if pr.get("result") == "WIN":
-                            snap["wins"] += 1
-                            snap["net"] += _num(pr.get("points_won")) - bet
-                            snap["staked"] += bet
-                        elif pr.get("result") == "LOSE":
-                            snap["losses"] += 1
-                            snap["net"] -= bet
-                            snap["staked"] += bet
-                    if isinstance(history, list):
-                        today_drops += sum(
-                            1 for d in history
-                            if isinstance(d, dict) and isinstance(d.get("timestamp"), str) and d["timestamp"].startswith(today_str)
-                        )
-                    snap["seen"] = datetime.now(timezone.utc).isoformat()
-                    snap = _clean_snapshot(snap)
-                    pairing["live_cache"] = snap
-                    changed = True
-                    online += 1
-                except Exception:
-                    snap = _clean_snapshot(pairing.get("live_cache"))  # offline: its last known totals still count
-                total_drops += snap.get("drops", 0)
-                pred_wins += snap.get("wins", 0)
-                pred_losses += snap.get("losses", 0)
-                pred_net += snap.get("net", 0)
-                pred_total_bet += snap.get("staked", 0)
-                strategy_counter.update(snap.get("strategies", {}))
-                total_cp += _num(pairing.get("cp_total_earned"))
-                if pairing.get("cp_today_date") == today_str:
-                    cp_today_total += _num(pairing.get("cp_today"))
+                if isinstance(pr.get("strategy"), str) and pr["strategy"]:
+                    snap["strategies"][pr["strategy"]] = snap["strategies"].get(pr["strategy"], 0) + 1
+                bet = _num(pr.get("points_bet"))
+                if pr.get("result") == "WIN":
+                    snap["wins"] += 1
+                    snap["net"] += _num(pr.get("points_won")) - bet
+                    snap["staked"] += bet
+                elif pr.get("result") == "LOSE":
+                    snap["losses"] += 1
+                    snap["net"] -= bet
+                    snap["staked"] += bet
+            today = 0
+            if isinstance(history, list):
+                today = sum(
+                    1 for d in history
+                    if isinstance(d, dict) and isinstance(d.get("timestamp"), str) and d["timestamp"].startswith(today_str)
+                )
+            snap["seen"] = datetime.now(timezone.utc).isoformat()
+            return _clean_snapshot(snap), today
+
+        pairings = [
+            pairing for pairings_dict in source.values() for pairing in (pairings_dict or {}).values()
+            if isinstance(pairing, dict) and pairing.get("url")
+        ]
+        results = await asyncio.gather(*(fetch(pairing) for pairing in pairings))  # all at once: dead ones only cost one timeout
+        changed = False
+        for pairing, (fresh, today) in zip(pairings, results):
+            miners += 1
+            if fresh is not None:
+                pairing["live_cache"] = fresh
+                changed = True
+                online += 1
+                today_drops += today
+            snap = fresh if fresh is not None else _clean_snapshot(pairing.get("live_cache"))  # offline: last known totals
+            total_drops += snap.get("drops", 0)
+            pred_wins += snap.get("wins", 0)
+            pred_losses += snap.get("losses", 0)
+            pred_net += snap.get("net", 0)
+            pred_total_bet += snap.get("staked", 0)
+            strategy_counter.update(snap.get("strategies", {}))
+            total_cp += _num(pairing.get("cp_total_earned"))
+            if pairing.get("cp_today_date") == today_str:
+                cp_today_total += _num(pairing.get("cp_today"))
         if changed:
             save_pairings(self.users_data)
 
