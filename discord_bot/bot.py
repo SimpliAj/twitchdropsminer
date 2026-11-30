@@ -187,6 +187,8 @@ def _clean_snapshot(snap) -> dict:
         **{k: _num(snap.get(k)) for k in ("drops", "wins", "losses", "net", "staked")},
         "strategies": {k[:40]: _num(v) for k, v in list(strategies.items())[:10] if isinstance(k, str)},
         "seen": snap["seen"] if isinstance(snap.get("seen"), str) else "",
+        "today": _num(snap.get("today")),
+        "day": snap["day"] if isinstance(snap.get("day"), str) else "",
     }
 
 
@@ -572,7 +574,8 @@ class TwitchDropsBot(discord.Client):
         self._live_stats_messages: dict[int, int] = load_live_stats()
         self._live_stats_last_update: float = 0.0
 
-    async def _build_global_stats(self, session: aiohttp.ClientSession, owner_uid: str | None = None, extra: discord.ui.View | None = None) -> discord.ui.LayoutView:
+    async def _build_global_stats(self, session: aiohttp.ClientSession | None = None, owner_uid: str | None = None, extra: discord.ui.View | None = None, fetch: bool = True) -> discord.ui.LayoutView:
+        """Live stats card. fetch=False only uses what the last background pass stored (instant)."""
         total_drops = 0
         today_drops = 0
         from zoneinfo import ZoneInfo
@@ -590,7 +593,7 @@ class TwitchDropsBot(discord.Client):
 
         # Only iterate the requesting user's pairings (or all if no owner specified)
         source = {owner_uid: self.users_data[owner_uid]} if owner_uid and owner_uid in self.users_data else self.users_data
-        async def fetch(pairing: dict) -> tuple[dict | None, int]:
+        async def fetch_one(pairing: dict) -> tuple[dict | None, int]:
             """(fresh snapshot, drops today) from one miner; (None, 0) when it doesn't answer."""
             try:
                 # /api/stats has the uncapped lifetime total (drops-history keeps 500)
@@ -625,13 +628,18 @@ class TwitchDropsBot(discord.Client):
                     if isinstance(d, dict) and isinstance(d.get("timestamp"), str) and d["timestamp"].startswith(today_str)
                 )
             snap["seen"] = datetime.now(timezone.utc).isoformat()
+            snap["today"], snap["day"] = today, today_str
             return _clean_snapshot(snap), today
 
         pairings = [
             pairing for pairings_dict in source.values() for pairing in (pairings_dict or {}).values()
             if isinstance(pairing, dict) and pairing.get("url")
         ]
-        results = await asyncio.gather(*(fetch(pairing) for pairing in pairings))  # all at once: dead ones only cost one timeout
+        if fetch and session is not None:
+            results = await asyncio.gather(*(fetch_one(pairing) for pairing in pairings))  # all at once
+        else:
+            results = [(None, 0)] * len(pairings)
+        fresh_after = datetime.now(timezone.utc).timestamp() - 2400  # answered in the last pass(es)
         changed = False
         for pairing, (fresh, today) in zip(pairings, results):
             miners += 1
@@ -641,6 +649,14 @@ class TwitchDropsBot(discord.Client):
                 online += 1
                 today_drops += today
             snap = fresh if fresh is not None else _clean_snapshot(pairing.get("live_cache"))  # offline: last known totals
+            if fresh is None and not fetch and snap.get("seen"):
+                try:
+                    if datetime.fromisoformat(snap["seen"]).timestamp() >= fresh_after:
+                        online += 1
+                        if snap.get("day") == today_str:
+                            today_drops += snap.get("today", 0)
+                except ValueError:
+                    pass
             total_drops += snap.get("drops", 0)
             pred_wins += snap.get("wins", 0)
             pred_losses += snap.get("losses", 0)
@@ -1283,8 +1299,7 @@ def register_commands(bot: TwitchDropsBot):
                 await interaction.response.send_message("❌ Dev only.", ephemeral=True)
                 return
             await interaction.response.defer(ephemeral=True)
-            async with aiohttp.ClientSession() as session:
-                stats_view = await bot._build_global_stats(session)
+            stats_view = await bot._build_global_stats(fetch=False)
             msg = await interaction.channel.send(view=stats_view)
             bot._live_stats_messages[interaction.channel_id] = msg.id
             save_live_stats(bot._live_stats_messages)
@@ -1296,8 +1311,7 @@ def register_commands(bot: TwitchDropsBot):
                 await interaction.response.send_message("❌ Dev only.", ephemeral=True)
                 return
             await interaction.response.defer()
-            async with aiohttp.ClientSession() as session:
-                stats_view = await bot._build_global_stats(session, extra=self)
+            stats_view = await bot._build_global_stats(extra=self, fetch=False)
             await interaction.message.edit(view=stats_view)
 
     @bot.tree.command(name="devpanel", description="Developer panel — restricted")
@@ -1306,8 +1320,7 @@ def register_commands(bot: TwitchDropsBot):
             await interaction.response.send_message(view=v2(error_embed("❌ Access denied.")), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        async with aiohttp.ClientSession() as session:
-            stats_view = await bot._build_global_stats(session, extra=DevPanelView())
+        stats_view = await bot._build_global_stats(extra=DevPanelView(), fetch=False)
         await interaction.followup.send(view=stats_view, ephemeral=True)
 
 
