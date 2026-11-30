@@ -572,44 +572,50 @@ class TwitchDropsBot(discord.Client):
 
         # Only iterate the requesting user's pairings (or all if no owner specified)
         source = {owner_uid: self.users_data[owner_uid]} if owner_uid and owner_uid in self.users_data else self.users_data
+        changed = False
         for uid, pairings_dict in source.items():
-            for name, pairing in pairings_dict.items():
+            for name, pairing in (pairings_dict or {}).items():
+                if not isinstance(pairing, dict) or not pairing.get("url"):
+                    continue
                 miners += 1
                 try:
-                    # /api/drops-history is capped at 500 entries, so it can't be
-                    # used for the lifetime total once an account passes that many
-                    # claims (see finalize_drop_claim comment) — use /api/stats'
-                    # uncapped counter instead, and only fall back to len(history)
-                    # for "today" since that stays well under the cap.
+                    # /api/stats has the uncapped lifetime total (drops-history keeps 500)
                     stats = await api_get(session, pairing["url"], pairing["token"], "/api/stats")
-                    online += 1
-                    if isinstance(stats, dict):
-                        total_drops += stats.get("total_claims", 0)
                     history = await api_get(session, pairing["url"], pairing["token"], "/api/drops-history")
+                    pred_data = await api_get(session, pairing["url"], pairing["token"], "/api/predictions")
+                    snap = {"drops": stats.get("total_claims", 0) if isinstance(stats, dict) else 0,
+                            "wins": 0, "losses": 0, "net": 0, "staked": 0, "strategies": {}}
+                    for pr in (pred_data.get("predictions", []) if isinstance(pred_data, dict) else []):
+                        if pr.get("strategy"):
+                            snap["strategies"][pr["strategy"]] = snap["strategies"].get(pr["strategy"], 0) + 1
+                        bet = pr.get("points_bet", 0)
+                        if pr.get("result") == "WIN":
+                            snap["wins"] += 1
+                            snap["net"] += pr.get("points_won", 0) - bet
+                            snap["staked"] += bet
+                        elif pr.get("result") == "LOSE":
+                            snap["losses"] += 1
+                            snap["net"] -= bet
+                            snap["staked"] += bet
                     if isinstance(history, list):
                         today_drops += sum(1 for d in history if d.get("timestamp", "").startswith(today_str))
+                    snap["seen"] = datetime.now(timezone.utc).isoformat()
+                    pairing["live_cache"] = snap
+                    changed = True
+                    online += 1
                 except Exception:
-                    pass
+                    snap = pairing.get("live_cache") or {}  # offline: its last known totals still count
+                total_drops += snap.get("drops", 0)
+                pred_wins += snap.get("wins", 0)
+                pred_losses += snap.get("losses", 0)
+                pred_net += snap.get("net", 0)
+                pred_total_bet += snap.get("staked", 0)
+                strategy_counter.update(snap.get("strategies", {}))
                 total_cp += pairing.get("cp_total_earned", 0)
                 if pairing.get("cp_today_date") == today_str:
                     cp_today_total += pairing.get("cp_today", 0)
-                try:
-                    pred_data = await api_get(session, pairing["url"], pairing["token"], "/api/predictions")
-                    preds = pred_data.get("predictions", []) if isinstance(pred_data, dict) else []
-                    for p in preds:
-                        strategy = p.get("strategy", "")
-                        if strategy:
-                            strategy_counter[strategy] += 1
-                        if p.get("result") == "WIN":
-                            pred_wins += 1
-                            pred_net += p.get("points_won", 0) - p.get("points_bet", 0)
-                            pred_total_bet += p.get("points_bet", 0)
-                        elif p.get("result") == "LOSE":
-                            pred_losses += 1
-                            pred_net -= p.get("points_bet", 0)
-                            pred_total_bet += p.get("points_bet", 0)
-                except Exception:
-                    pass
+        if changed:
+            save_pairings(self.users_data)
 
         return live_stats_layout(
             total_drops, today_drops, total_cp, cp_today_total, online, miners,
