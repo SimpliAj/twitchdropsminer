@@ -9,7 +9,6 @@ import secrets
 import time
 from datetime import datetime, timezone
 
-import httpx
 
 from src.config.paths import DATA_DIR, IS_FROZEN, PROJECT_ROOT
 from src.utils.json_utils import json_load, json_save
@@ -75,16 +74,20 @@ async def _join_sibling() -> None:
                     logger.info("bot_link: linked to Discord together with another miner on this computer")
                     ensure_running()
                     return
-            except httpx.HTTPError as e:
+            except Exception as e:  # network errors (httpx is imported lazily)
                 logger.warning("bot_link: joining a linked miner failed: %s", type(e).__name__)
         await asyncio.sleep(60)
 
 
-def _relay() -> httpx.AsyncClient:
+def _relay():
+    import httpx  # lazy: a missing package must never stop the miner from starting
+
     return httpx.AsyncClient(base_url=RELAY_URL, timeout=15)
 
 
-def _local(token: str) -> httpx.AsyncClient:
+def _local(token: str):
+    import httpx
+
     from src.web.app import app  # lazy: app imports this module's endpoints
 
     return httpx.AsyncClient(
@@ -141,7 +144,7 @@ async def start_pairing(name: str) -> dict:
     return {"code": data["code"], "expires_in": data.get("expires_in", 600)}
 
 
-async def _fetch(local: httpx.AsyncClient, paths) -> dict:
+async def _fetch(local, paths) -> dict:
     data = {}
     for path in paths:
         try:
@@ -153,7 +156,7 @@ async def _fetch(local: httpx.AsyncClient, paths) -> dict:
     return data
 
 
-async def _execute(local: httpx.AsyncClient, cmd: dict) -> dict:
+async def _execute(local, cmd: dict) -> dict:
     method, path = str(cmd.get("method", "")).upper(), str(cmd.get("path", ""))
     if (method, path) not in ALLOWED_COMMANDS:
         logger.warning("bot_link: refused command %s %s", method, path)
@@ -186,7 +189,7 @@ async def push_once() -> bool | None:
                     json={"version": __version__, "data": data, "results": sent},
                     headers={"Authorization": f"Bearer {state['secret']}"},
                 )
-        except httpx.HTTPError as e:
+        except Exception as e:  # network errors (httpx is imported lazily)
             _runtime["error"] = f"relay unreachable ({type(e).__name__})"
             return False
         if resp.status_code == 401:
