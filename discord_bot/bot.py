@@ -329,8 +329,9 @@ async def relay_pair_start(request: web.Request) -> web.Response:
     name = body.get("name") if isinstance(body, dict) else None
     name = name[:40] if isinstance(name, str) else ""
     _relay_purge()
-    if len(RELAY_PENDING) >= 200:  # global cap, whatever the source IPs
-        return web.json_response({"error": "busy, try again later"}, status=429)
+    while len(RELAY_PENDING) >= 200:  # global cap: drop the oldest code instead of locking everyone out
+        oldest = min(RELAY_PENDING, key=lambda c: RELAY_PENDING[c]["expires"])
+        RELAY.pop(RELAY_PENDING.pop(oldest)["secret_hash"], None)
     while True:
         code = "DROPS-" + "".join(secrets.choice(RELAY_ALPHABET) for _ in range(6))
         if code not in RELAY_PENDING:
@@ -402,7 +403,20 @@ async def relay_pair_sibling(request: web.Request) -> web.Response:
         "channels": {"drops": None, "logs": None, "points": None, "bets": None, "campaigns": None},
     }
     save_pairings(client.users_data)
+    asyncio.create_task(_tell_owner_sibling(owner, name))
     return web.json_response({"secret": new_secret, "name": name})
+
+
+async def _tell_owner_sibling(uid: str, name: str) -> None:
+    """Every automatic join is announced to the owner, who can /unlink it."""
+    try:
+        user = client.get_user(int(uid)) or await client.fetch_user(int(uid))
+        await user.send(view=v2(success_embed(
+            f"➕ Another miner on the same computer joined your link as **{discord.utils.escape_markdown(name)}**.\n"
+            f"Not yours? Run `/unlink name:{name}`."
+        )))
+    except Exception as e:
+        log.warning("Could not tell %s about a new miner: %s", uid, type(e).__name__)
 
 
 def make_relay_app() -> web.Application:

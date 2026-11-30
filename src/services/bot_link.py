@@ -116,11 +116,19 @@ def ensure_running() -> None:
         _task = asyncio.create_task(_run())
 
 
-async def start_pairing(name: str) -> dict:
+def _local_token() -> str:
+    """The token this client reads its own API with; created when missing."""
     from src.web.app import _get_bot_token, _save_bot_token
 
-    if not _get_bot_token():
-        _save_bot_token(secrets.token_hex(32))
+    token = _get_bot_token()
+    if not token:
+        token = secrets.token_hex(32)
+        _save_bot_token(token)
+    return token
+
+
+async def start_pairing(name: str) -> dict:
+    _local_token()
     async with _relay() as relay:
         resp = await relay.post("/v1/pair/start", json={"name": name[:40]})
     resp.raise_for_status()
@@ -160,15 +168,10 @@ async def _execute(local: httpx.AsyncClient, cmd: dict) -> dict:
 
 async def push_once() -> bool | None:
     """One push cycle. True ok, False retry later, None when the relay forgot us (secret cleared)."""
-    from src.web.app import _get_bot_token
-
     state = _load()
     if not state["secret"]:
         return None
-    token = _get_bot_token()
-    if not token:
-        _runtime["error"] = "no local bot token"
-        return False
+    token = _local_token()
     async with _local(token) as local:
         data = await _fetch(local, LIGHT)
         claims = (data.get("/api/stats") or {}).get("total_claims")
