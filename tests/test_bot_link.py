@@ -51,7 +51,7 @@ def test_start_pairing_stores_secret(env):
         return res
 
     assert asyncio.run(go()) == {"code": "DROPS-ABC234", "expires_in": 600}
-    assert bot_link._load() == {"secret": "s3cret", "linked": False}
+    assert bot_link._load() == {"secret": "s3cret", "linked": False, "opted_out": False}
     assert bot_link.status()["connected"] is True
 
 
@@ -92,3 +92,31 @@ def test_401_clears_secret(env):
     bot_link._save("s3cret", True)
     assert asyncio.run(bot_link.push_once()) is None
     assert bot_link.status() == {"connected": False, "linked": False, "last_ok": None, "error": None}
+
+
+def test_sibling_secret_found_and_opt_out_respected(tmp_path, monkeypatch):
+    from src.services import bot_link
+
+    me, other = tmp_path / "data2", tmp_path / "data"
+    me.mkdir(); other.mkdir()
+    (other / "bot_link.json").write_text('{"secret": "s1", "linked": true}')
+    monkeypatch.setattr(bot_link, "IS_FROZEN", False)
+    monkeypatch.setattr(bot_link, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(bot_link, "STATE_FILE", me / "bot_link.json")
+    assert bot_link._sibling_secret() == "s1"
+    (other / "bot_link.json").write_text('{"secret": "s1", "linked": false}')
+    assert bot_link._sibling_secret() is None
+    bot_link.unlink()
+    assert bot_link._load()["opted_out"] is True
+
+
+def test_sibling_lookup_on_desktop_uses_neighbour_folders(tmp_path, monkeypatch):
+    from src.services import bot_link
+
+    main, copy = tmp_path / "TwitchDropsMiner", tmp_path / "TwitchDropsMiner2"
+    main.mkdir(); copy.mkdir()
+    (main / "bot_link.json").write_text('{"secret": "m", "linked": true}')
+    monkeypatch.setattr(bot_link, "IS_FROZEN", True)
+    monkeypatch.setattr(bot_link, "DATA_DIR", copy)
+    monkeypatch.setattr(bot_link, "STATE_FILE", copy / "bot_link.json")
+    assert bot_link._sibling_secret() == "m"

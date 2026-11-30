@@ -311,7 +311,8 @@ def relay_link_code(users_data: dict, uid: str, code: str, name: str = "default"
 
 
 async def relay_pair_start(request: web.Request) -> web.Response:
-    ip = request.headers.get("X-Real-IP") or request.remote or "?"
+    # only nginx on this host can reach the relay port (127.0.0.1), and it overwrites X-Real-IP
+    ip = (request.headers.get("X-Real-IP") if request.remote == "127.0.0.1" else None) or request.remote or "?"
     now = time.monotonic()
     hits = [t for t in _relay_pair_hits.get(ip, []) if now - t < 600]
     if len(hits) >= 10:
@@ -328,6 +329,8 @@ async def relay_pair_start(request: web.Request) -> web.Response:
     name = body.get("name") if isinstance(body, dict) else None
     name = name[:40] if isinstance(name, str) else ""
     _relay_purge()
+    if len(RELAY_PENDING) >= 200:  # global cap, whatever the source IPs
+        return web.json_response({"error": "busy, try again later"}, status=429)
     while True:
         code = "DROPS-" + "".join(secrets.choice(RELAY_ALPHABET) for _ in range(6))
         if code not in RELAY_PENDING:
@@ -359,17 +362,54 @@ async def relay_push(request: web.Request) -> web.Response:
     if not isinstance(data, dict):
         return web.json_response({"error": "data must be an object"}, status=400)
     for k, v in data.items():
-        if k in RELAY_PATHS:
+        # before /link only the small status keys are kept: unlinked instances can't fill memory
+        if k in RELAY_PATHS and (entry["linked"] or k in ("/api/status", "/api/stats", "/api/idle-watch/status")):
             entry["data"][k] = v
     entry["last_push"] = now
     cmds, entry["commands"] = entry["commands"], []
-    return web.json_response({"linked": entry["linked"], "commands": cmds})
+    # ask for the big keys right away after /link or a bot restart instead of waiting for TDM's 5 min cycle
+    need_full = entry["linked"] and any(k not in entry["data"] for k in RELAY_PATHS)
+    return web.json_response({"linked": entry["linked"], "commands": cmds, "full": need_full})
+
+
+async def relay_pair_sibling(request: web.Request) -> web.Response:
+    """Another miner on the same computer joins the Discord user of an already linked one (no /link)."""
+    auth = request.headers.get("Authorization", "")
+    secret = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+    h = hashlib.sha256(secret.encode()).hexdigest() if secret else ""
+    entry = RELAY.get(h)
+    owner = next((uid for uid, ps in client.users_data.items()
+                  for p in (ps or {}).values() if isinstance(p, dict) and p.get("url") == f"relay://{h}"), None)
+    if not entry or not entry["linked"] or owner is None:
+        return web.json_response({"error": "unknown secret"}, status=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = body.get("name") if isinstance(body, dict) else None
+    name = (name[:40].strip() if isinstance(name, str) else "") or "instance"
+    pairings = client.users_data.setdefault(owner, {})
+    if len(pairings) >= 10:
+        return web.json_response({"error": "too many linked miners"}, status=429)
+    base, n = name, 2
+    while name in pairings:
+        name, n = f"{base}-{n}", n + 1
+    new_secret = secrets.token_urlsafe(32)
+    new_h = hashlib.sha256(new_secret.encode()).hexdigest()
+    RELAY[new_h] = _relay_entry(name, True)
+    pairings[name] = {
+        "url": f"relay://{new_h}", "token": "", "last_drop_count": 0, "last_drop_timestamp": None,
+        "channels": {"drops": None, "logs": None, "points": None, "bets": None, "campaigns": None},
+    }
+    save_pairings(client.users_data)
+    return web.json_response({"secret": new_secret, "name": name})
 
 
 def make_relay_app() -> web.Application:
     app = web.Application(client_max_size=2 * 1024 * 1024)
     app.router.add_post("/v1/pair/start", relay_pair_start)
     app.router.add_post("/v1/push", relay_push)
+    app.router.add_post("/v1/pair/sibling", relay_pair_sibling)
     return app
 
 

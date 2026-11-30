@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from src.config.paths import DATA_DIR
+from src.config.paths import DATA_DIR, IS_FROZEN, PROJECT_ROOT
 from src.utils.json_utils import json_load, json_save
 from src.version import __version__
 
@@ -36,11 +36,48 @@ _runtime: dict = {"results": [], "last_full": 0.0, "claims": None, "last_ok": No
 
 
 def _load() -> dict:
-    return json_load(STATE_FILE, {"secret": "", "linked": False})
+    return json_load(STATE_FILE, {"secret": "", "linked": False, "opted_out": False})
 
 
-def _save(secret: str, linked: bool) -> None:
-    json_save(STATE_FILE, {"secret": secret, "linked": linked})
+def _save(secret: str, linked: bool, opted_out: bool = False) -> None:
+    json_save(STATE_FILE, {"secret": secret, "linked": linked, "opted_out": opted_out})
+
+
+def _sibling_secret() -> str | None:
+    """The secret of another linked miner on this computer (Pi instances, desktop parallel copies)."""
+    pattern = (DATA_DIR.parent, "TwitchDropsMiner*/bot_link.json") if IS_FROZEN else (PROJECT_ROOT, "data*/bot_link.json")
+    for path in sorted(pattern[0].glob(pattern[1])):
+        if path.resolve() == STATE_FILE.resolve():
+            continue
+        state = json_load(path, {"secret": "", "linked": False, "opted_out": False})
+        if state["secret"] and state["linked"]:
+            return state["secret"]
+    return None
+
+
+async def _join_sibling() -> None:
+    """Link this miner to the same Discord user as a linked sibling, unless it was disconnected on purpose."""
+    while True:
+        state = _load()
+        if state["secret"] or state["opted_out"]:
+            return
+        sibling = _sibling_secret()
+        if sibling:
+            try:
+                async with _relay() as relay:
+                    resp = await relay.post(
+                        "/v1/pair/sibling",
+                        json={"name": os.environ.get("TDM_LABEL", "")[:40]},
+                        headers={"Authorization": f"Bearer {sibling}"},
+                    )
+                if resp.status_code == 200:
+                    _save(resp.json()["secret"], True)
+                    logger.info("bot_link: linked to Discord together with another miner on this computer")
+                    ensure_running()
+                    return
+            except httpx.HTTPError as e:
+                logger.warning("bot_link: joining a linked miner failed: %s", type(e).__name__)
+        await asyncio.sleep(60)
 
 
 def _relay() -> httpx.AsyncClient:
@@ -69,7 +106,7 @@ def status() -> dict:
 
 
 def unlink() -> None:
-    STATE_FILE.unlink(missing_ok=True)
+    _save("", False, opted_out=True)  # remembered, so it doesn't rejoin a linked sibling by itself
     _runtime.update(results=[], last_full=0.0, claims=None, last_ok=None, error=None)
 
 
@@ -150,7 +187,11 @@ async def push_once() -> bool | None:
             _runtime["error"] = f"relay unreachable ({type(e).__name__})"
             return False
         if resp.status_code == 401:
-            unlink()
+            if state["linked"]:
+                unlink()  # /unlink in Discord: stay disconnected
+            else:
+                _save("", False)  # a code nobody redeemed expired: may still join a linked sibling
+                start_if_linked()
             return None
         if resp.status_code != 200:
             _runtime["error"] = f"relay HTTP {resp.status_code}"
@@ -159,6 +200,8 @@ async def push_once() -> bool | None:
         _runtime["results"] = [r for r in _runtime["results"] if r not in sent]
         if full_due:
             _runtime["last_full"] = time.monotonic()
+        if body.get("full") and not full_due:
+            _runtime["last_full"] = 0.0  # the bot is missing the big keys (just linked / restarted)
         _runtime["claims"] = claims
         for cmd in body.get("commands") or []:
             _runtime["results"].append(await _execute(local, cmd))
@@ -186,6 +229,13 @@ async def _run() -> None:
         await asyncio.sleep(delay)
 
 
+_join_task: asyncio.Task | None = None
+
+
 def start_if_linked() -> None:
-    if _load()["secret"]:
+    global _join_task
+    state = _load()
+    if state["secret"]:
         ensure_running()
+    elif not state["opted_out"] and (_join_task is None or _join_task.done()):
+        _join_task = asyncio.create_task(_join_sibling())
