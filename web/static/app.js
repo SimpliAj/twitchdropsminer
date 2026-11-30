@@ -1978,7 +1978,7 @@ function renderInventory() {
             const btnGroup = makeElement('div', { class: 'campaign-status-btns' });
             btnGroup.appendChild(farmToggle);
             btnGroup.appendChild(ignoreToggle);
-            btnGroup.appendChild(blacklistToggle);
+            if (isIgnored) btnGroup.appendChild(blacklistToggle);  // offered once the campaign is ignored
             btnGroup.appendChild(toggleBtn);
             el.appendChild(btnGroup);
         });
