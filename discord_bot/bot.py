@@ -133,6 +133,42 @@ def make_footer(embed: discord.Embed, pairing: dict | None = None, suffix: str =
     embed.timestamp = datetime.now(timezone.utc)
 
 
+def v2(embed: discord.Embed, view: discord.ui.View | None = None) -> discord.ui.LayoutView:
+    """Render an embed (and the buttons of a classic view) as a Components V2 container."""
+    layout = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=embed.colour or COLOR_TWITCH)
+    title = embed.title or ""
+    if title and embed.url:
+        title = f"[{title}]({embed.url})"
+    head = "\n".join(x for x in (f"## {title}" if title else "", embed.description or "") if x)
+    if embed.thumbnail and embed.thumbnail.url and head:
+        box.add_item(discord.ui.Section(discord.ui.TextDisplay(head), accessory=discord.ui.Thumbnail(embed.thumbnail.url)))
+    elif head:
+        box.add_item(discord.ui.TextDisplay(head))
+    for field in embed.fields:
+        box.add_item(discord.ui.Separator(visible=False))
+        box.add_item(discord.ui.TextDisplay(f"**{field.name}**\n{field.value}"))
+    if embed.image and embed.image.url:
+        box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(embed.image.url)))
+    if view is not None:
+        rows: dict[int, list] = {}
+        for item in list(view.children):
+            rows.setdefault(item.row or 0, []).append(item)
+        if rows:
+            box.add_item(discord.ui.Separator())
+        for _, items in sorted(rows.items()):
+            for item in items:
+                view.remove_item(item)
+            box.add_item(discord.ui.ActionRow(*items))
+    footer = embed.footer.text if embed.footer else ""
+    if embed.timestamp:
+        footer = f"{footer} · <t:{int(embed.timestamp.timestamp())}:R>" if footer else f"<t:{int(embed.timestamp.timestamp())}:R>"
+    if footer:
+        box.add_item(discord.ui.TextDisplay(f"-# {footer}"))
+    layout.add_item(box)
+    return layout
+
+
 def error_embed(description: str) -> discord.Embed:
     e = discord.Embed(description=description, color=COLOR_ERROR)
     make_footer(e)
@@ -342,7 +378,7 @@ class DashboardView(discord.ui.View):
             return
         async with aiohttp.ClientSession() as session:
             new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"], pairing)
-        await interaction.message.edit(embed=new_embed, view=DashboardView(self.owner_id, self.bot, self.pairing_name))
+        await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
 
     @discord.ui.button(label="⏸️ Pause/Resume", style=discord.ButtonStyle.primary, row=0)
     async def toggle_pause(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -359,7 +395,7 @@ class DashboardView(discord.ui.View):
                 paused = status.get("paused", False)
                 await api_post(session, pairing["url"], pairing["token"], "/api/resume" if paused else "/api/pause")
                 new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
-            await interaction.message.edit(embed=new_embed, view=DashboardView(self.owner_id, self.bot, self.pairing_name))
+            await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
         except Exception as e:
             log.debug("Pause toggle error: %s", e)
 
@@ -376,7 +412,7 @@ class DashboardView(discord.ui.View):
             async with aiohttp.ClientSession() as session:
                 await api_post(session, pairing["url"], pairing["token"], "/api/idle-watch/switch", {})
                 new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
-            await interaction.message.edit(embed=new_embed, view=DashboardView(self.owner_id, self.bot, self.pairing_name))
+            await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
         except Exception as e:
             log.debug("Switch mode error: %s", e)
 
@@ -408,9 +444,9 @@ class DashboardView(discord.ui.View):
             else:
                 embed.description = "No active campaigns."
             make_footer(embed)
-            await interaction.followup.send(embed=embed, ephemeral=True)
+            await interaction.followup.send(view=v2(embed), ephemeral=True)
         except Exception as e:
-            await interaction.followup.send(embed=error_embed(f"❌ Error: {e}"), ephemeral=True)
+            await interaction.followup.send(view=v2(error_embed(f"❌ Error: {e}")), ephemeral=True)
 
     @discord.ui.button(label="🏆 Last Drops", style=discord.ButtonStyle.secondary, row=1)
     async def show_drops(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -436,9 +472,9 @@ class DashboardView(discord.ui.View):
             else:
                 embed.description = "No drops claimed yet."
             make_footer(embed)
-            await interaction.followup.send(embed=embed, ephemeral=True)
+            await interaction.followup.send(view=v2(embed), ephemeral=True)
         except Exception as e:
-            await interaction.followup.send(embed=error_embed(f"❌ Error: {e}"), ephemeral=True)
+            await interaction.followup.send(view=v2(error_embed(f"❌ Error: {e}")), ephemeral=True)
 
     @discord.ui.button(label="🔄 Refresh", style=discord.ButtonStyle.secondary, row=1)
     async def do_refresh(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -452,7 +488,7 @@ class DashboardView(discord.ui.View):
         try:
             async with aiohttp.ClientSession() as session:
                 new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
-            await interaction.message.edit(embed=new_embed, view=DashboardView(self.owner_id, self.bot, self.pairing_name))
+            await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
         except Exception as e:
             log.debug("Refresh error: %s", e)
 
@@ -623,7 +659,7 @@ class TwitchDropsBot(discord.Client):
                                             footer = get_footer_text(pairing)
                                             embed.set_footer(text=footer)
                                             embed.timestamp = datetime.now(timezone.utc)
-                                            await ch.send(embed=embed)
+                                            await ch.send(view=v2(embed))
                                         log.info("Drops notification sent to %s (%d new drops)", drops_ch_id, len(new_drops))
                                     else:
                                         log.warning("Drops channel %s not found for user %s/%s", drops_ch_id, user_id, pairing_name)
@@ -698,7 +734,7 @@ class TwitchDropsBot(discord.Client):
                                                     color=COLOR_TWITCH,
                                                 )
                                                 make_footer(embed, pairing)
-                                                await pts_ch.send(embed=embed)
+                                                await pts_ch.send(view=v2(embed))
                                                 log.info("CP notification sent to channel %s", pts_ch_id)
                                             else:
                                                 log.warning("Points channel %s not found for user %s/%s", pts_ch_id, user_id, pairing_name)
@@ -766,7 +802,7 @@ class TwitchDropsBot(discord.Client):
                                         embed.add_field(name="Bet", value=f"{pts_bet:,} pts on {pred.get('outcome_chosen','?')}", inline=True)
                                         embed.add_field(name="Profit", value=f"+{profit:,} pts" if result == "WIN" else f"−{pts_bet:,} pts", inline=True)
                                         make_footer(embed, pairing)
-                                        await bets_ch.send(embed=embed)
+                                        await bets_ch.send(view=v2(embed))
                             if new_seen:
                                 all_seen = list(seen_ids | set(new_seen))
                                 self.users_data[user_id][pairing_name]["seen_pred_ids"] = all_seen[-500:]
@@ -829,7 +865,7 @@ class TwitchDropsBot(discord.Client):
                                         embed.add_field(name="Game", value=camp.get("game_name") or camp.get("game", "?"), inline=True)
                                         embed.add_field(name="Unclaimed Drops", value=str(remaining_drops), inline=True)
                                         make_footer(embed, pairing)
-                                        await camp_ch.send(embed=embed)
+                                        await camp_ch.send(view=v2(embed))
                             if new_alerted:
                                 all_alerted = list(alerted_camps | set(new_alerted))
                                 self.users_data[user_id][pairing_name]["alerted_campaign_ids"] = all_alerted[-200:]
@@ -857,7 +893,7 @@ class TwitchDropsBot(discord.Client):
                                         msg = await ch.fetch_message(int(dashboard["message_id"]))
                                         new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"], pairing)
                                         view = DashboardView(int(user_id), self, pairing_name)
-                                        await msg.edit(embed=new_embed, view=view)
+                                        await msg.edit(view=v2(new_embed, view))
                                         self.users_data[user_id][pairing_name]["last_embed_state"] = state_key
                                         save_pairings(self.users_data)
                                     except discord.NotFound:
@@ -885,12 +921,19 @@ class TwitchDropsBot(discord.Client):
                     if ch:
                         try:
                             msg = await ch.fetch_message(msg_id)
-                            await msg.edit(embed=stats_embed)
+                            try:
+                                await msg.edit(view=v2(stats_embed))
+                            except discord.HTTPException:
+                                # an old embed message can't become a Components V2 one: replace it
+                                new_msg = await ch.send(view=v2(stats_embed))
+                                await msg.delete()
+                                self._live_stats_messages[ch_id] = new_msg.id
+                                save_live_stats(self._live_stats_messages)
                         except discord.NotFound:
                             self._live_stats_messages.pop(ch_id, None)
                             save_live_stats(self._live_stats_messages)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            log.warning("Live stats update failed in %s: %s", ch_id, e)
                 self._live_stats_last_update = now
 
     @poll_task.before_loop
@@ -948,7 +991,7 @@ def register_commands(bot: TwitchDropsBot):
 
             token = data.get("token")
             if not token:
-                await interaction.followup.send(embed=error_embed("❌ No token received. Is the code correct?"), ephemeral=True)
+                await interaction.followup.send(view=v2(error_embed("❌ No token received. Is the code correct?")), ephemeral=True)
                 return
 
             uid = str(interaction.user.id)
@@ -986,12 +1029,12 @@ def register_commands(bot: TwitchDropsBot):
                 except Exception:
                     pass
 
-            await interaction.followup.send(embed=success_embed(f"✅ Connected {label}to `{url}`\n\nUse `/dashboard` to post a live stats embed with control buttons.{acc2_note}"), ephemeral=True)
+            await interaction.followup.send(view=v2(success_embed(f"✅ Connected {label}to `{url}`\n\nUse `/dashboard` to post a live stats embed with control buttons.{acc2_note}")), ephemeral=True)
         except aiohttp.ClientError:
-            await interaction.followup.send(embed=error_embed("❌ Dashboard unreachable. Is the URL correct?"), ephemeral=True)
+            await interaction.followup.send(view=v2(error_embed("❌ Dashboard unreachable. Is the URL correct?")), ephemeral=True)
         except Exception as e:
             log.error("Link error: %s", e)
-            await interaction.followup.send(embed=error_embed(f"❌ Error connecting: {e}"), ephemeral=True)
+            await interaction.followup.send(view=v2(error_embed(f"❌ Error connecting: {e}")), ephemeral=True)
 
     @bot.tree.command(name="unlink", description="Unlink your dashboard")
     @app_commands.describe(name="Instance name to unlink (default: 'default')")
@@ -999,14 +1042,14 @@ def register_commands(bot: TwitchDropsBot):
     async def cmd_unlink(interaction: discord.Interaction, name: str = "default"):
         uid = str(interaction.user.id)
         if uid not in bot.users_data or name not in bot.users_data[uid]:
-            await interaction.response.send_message(embed=error_embed(f"❌ No instance `{name}` linked."), ephemeral=True)
+            await interaction.response.send_message(view=v2(error_embed(f"❌ No instance `{name}` linked.")), ephemeral=True)
             return
         del bot.users_data[uid][name]
         if not bot.users_data[uid]:
             del bot.users_data[uid]
         save_pairings(bot.users_data)
         label = f"instance `{name}`" if name != "default" else "dashboard"
-        await interaction.response.send_message(embed=success_embed(f"{label.capitalize()} unlinked."), ephemeral=True)
+        await interaction.response.send_message(view=v2(success_embed(f"{label.capitalize()} unlinked.")), ephemeral=True)
 
     @bot.tree.command(name="setchannel", description="Set notification channel for drops, points, bets or campaigns")
     @app_commands.describe(
@@ -1037,7 +1080,7 @@ def register_commands(bot: TwitchDropsBot):
 
         target_names = list(bot.users_data.get(uid, {}).keys()) if name == "all" else [name]
         if not target_names:
-            await interaction.response.send_message(embed=not_linked_embed(), ephemeral=True)
+            await interaction.response.send_message(view=v2(not_linked_embed()), ephemeral=True)
             return
 
         updated = []
@@ -1060,19 +1103,19 @@ def register_commands(bot: TwitchDropsBot):
             updated.append(inst_name)
 
         if not updated:
-            await interaction.response.send_message(embed=not_linked_embed(), ephemeral=True)
+            await interaction.response.send_message(view=v2(not_linked_embed()), ephemeral=True)
             return
 
         save_pairings(bot.users_data)
         if len(updated) > 1:
             instances_str = ", ".join(f"`{n}`" for n in updated)
             await interaction.response.send_message(
-                embed=success_embed(f"✅ {label} will be posted in <#{channel_id}> for all instances: {instances_str}"),
+                view=v2(success_embed(f"✅ {label} will be posted in <#{channel_id}> for all instances: {instances_str}")),
                 ephemeral=True,
             )
         else:
             await interaction.response.send_message(
-                embed=success_embed(f"✅ {label} will now be posted in <#{channel_id}>."),
+                view=v2(success_embed(f"✅ {label} will now be posted in <#{channel_id}>.")),
                 ephemeral=True,
             )
 
@@ -1093,7 +1136,7 @@ def register_commands(bot: TwitchDropsBot):
         uid = str(interaction.user.id)
         target_names = list(bot.users_data.get(uid, {}).keys()) if name == "all" else [name]
         if not target_names:
-            await interaction.response.send_message(embed=not_linked_embed(), ephemeral=True)
+            await interaction.response.send_message(view=v2(not_linked_embed()), ephemeral=True)
             return
 
         types_to_clear = ["drops", "points", "bets", "campaigns"] if type == "all" else [type]
@@ -1109,14 +1152,14 @@ def register_commands(bot: TwitchDropsBot):
             cleared.append(inst_name)
 
         if not cleared:
-            await interaction.response.send_message(embed=not_linked_embed(), ephemeral=True)
+            await interaction.response.send_message(view=v2(not_linked_embed()), ephemeral=True)
             return
 
         save_pairings(bot.users_data)
         type_str = "all types" if type == "all" else type
         inst_str = ", ".join(f"`{n}`" for n in cleared)
         await interaction.response.send_message(
-            embed=success_embed(f"✅ Cleared **{type_str}** notification channels for {inst_str}."),
+            view=v2(success_embed(f"✅ Cleared **{type_str}** notification channels for {inst_str}.")),
             ephemeral=True,
         )
 
@@ -1128,14 +1171,14 @@ def register_commands(bot: TwitchDropsBot):
         uid = str(interaction.user.id)
         pairing = get_user_pairing(bot.users_data, interaction.user.id, name)
         if not pairing:
-            await interaction.followup.send(embed=not_linked_embed(), ephemeral=True)
+            await interaction.followup.send(view=v2(not_linked_embed()), ephemeral=True)
             return
         try:
             async with aiohttp.ClientSession() as session:
                 embed = await build_dashboard_embed(session, pairing["url"], pairing["token"], pairing)
 
             view = DashboardView(interaction.user.id, bot, name)
-            msg = await interaction.followup.send(embed=embed, view=view)
+            msg = await interaction.followup.send(view=v2(embed, view))
 
             bot.users_data[uid][name]["dashboard_embed"] = {
                 "channel_id": str(interaction.channel_id),
@@ -1143,10 +1186,10 @@ def register_commands(bot: TwitchDropsBot):
             }
             save_pairings(bot.users_data)
         except aiohttp.ClientError:
-            await interaction.followup.send(embed=error_embed("❌ Dashboard unreachable. Still connected?"))
+            await interaction.followup.send(view=v2(error_embed("❌ Dashboard unreachable. Still connected?")))
         except Exception as e:
             log.error("Dashboard command error: %s", e)
-            await interaction.followup.send(embed=error_embed(f"❌ Error: {e}"))
+            await interaction.followup.send(view=v2(error_embed(f"❌ Error: {e}")))
 
 
     DEV_USER_ID = 774679828594163802
@@ -1163,7 +1206,7 @@ def register_commands(bot: TwitchDropsBot):
             await interaction.response.defer(ephemeral=True)
             async with aiohttp.ClientSession() as session:
                 embed = await bot._build_global_stats(session, str(interaction.user.id))
-            msg = await interaction.channel.send(embed=embed)
+            msg = await interaction.channel.send(view=v2(embed))
             bot._live_stats_messages[interaction.channel_id] = msg.id
             save_live_stats(bot._live_stats_messages)
             await interaction.followup.send("✅ Live stats posted — auto-updates every 30 min.", ephemeral=True)
@@ -1176,18 +1219,18 @@ def register_commands(bot: TwitchDropsBot):
             await interaction.response.defer()
             async with aiohttp.ClientSession() as session:
                 embed = await bot._build_global_stats(session, str(interaction.user.id))
-            await interaction.message.edit(embed=embed, view=self)
+            await interaction.message.edit(view=v2(embed, self))
 
     @bot.tree.command(name="devpanel", description="Developer panel — restricted")
     async def cmd_devpanel(interaction: discord.Interaction):
         if interaction.user.id != DEV_USER_ID:
-            await interaction.response.send_message(embed=error_embed("❌ Access denied."), ephemeral=True)
+            await interaction.response.send_message(view=v2(error_embed("❌ Access denied.")), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         async with aiohttp.ClientSession() as session:
             embed = await bot._build_global_stats(session, str(interaction.user.id))
         view = DevPanelView()
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        await interaction.followup.send(view=v2(embed, view), ephemeral=True)
 
 
 if __name__ == "__main__":
