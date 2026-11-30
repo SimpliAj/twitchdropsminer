@@ -699,6 +699,8 @@ class Twitch:
                     # add a list of live channels with drops enabled
                     try:
                         new_channels.update(await self.get_live_streams(game, drops_enabled=True))
+                    except ExitRequest:
+                        raise
                     except Exception as exc:
                         logger.warning(f"Failed to fetch channels for {game.name}: {exc} — skipping")
                 for game in flagless:
