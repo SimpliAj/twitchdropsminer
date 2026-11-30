@@ -1804,7 +1804,9 @@ function renderInventory() {
 
     campaigns.forEach(campaign => {
         const card = document.createElement('div');
-        const isIgnored = (state.settings.ignored_campaign_ids || []).includes(campaign.id);
+        const gameBlacklisted = (state.settings.auto_add_excluded_games || [])
+            .some(g => g.toLowerCase() === (campaign.game_name || '').toLowerCase());
+        const isIgnored = gameBlacklisted || (state.settings.ignored_campaign_ids || []).includes(campaign.id);
         card.className = `campaign-card${isIgnored ? ' ignored' : ''}`;
 
         let statusClass = '';
@@ -1842,7 +1844,9 @@ function renderInventory() {
 
         // Ignored badge — shown for both manually-linked and auto-linked campaigns
         // (i.e. any campaign the user chose to ignore, regardless of link status)
-        const ignoredBadge = isIgnored
+        const ignoredBadge = gameBlacklisted
+            ? makeElement('span', { class: 'campaign-badge ignored', title: inv.game_blacklisted_title || 'This game is blacklisted: none of its campaigns are mined, new ones included' }, inv.game_blacklisted_badge || 'GAME BLACKLISTED')
+            : isIgnored
             ? makeElement('span', { class: 'campaign-badge ignored', title: inv.ignored_badge_title || 'This campaign is ignored and its drops are not being mined' }, inv.ignored_badge || 'IGNORED')
             : null;
 
@@ -1896,6 +1900,27 @@ function renderInventory() {
         ignoreToggle.addEventListener('click', (e) => {
             e.stopPropagation();
             toggleIgnoreCampaign(campaign.id);
+        });
+        if (gameBlacklisted) ignoreToggle.style.display = 'none';
+
+        // Whole game: blacklisted games are never mined, including campaigns that appear later
+        const blacklistToggle = makeElement('button', {
+            class: `ignore-toggle-btn ${gameBlacklisted ? 'ignored' : ''}`,
+            title: gameBlacklisted
+                ? (inv.unblacklist_game_title || 'Mine this game again')
+                : (inv.blacklist_game_title || 'Never mine this game: all its campaigns, also new ones, are skipped')
+        }, gameBlacklisted ? (inv.unblacklist_game_btn || '↩ Unblacklist game') : (inv.blacklist_game_btn || '⛔ Blacklist game'));
+        blacklistToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (gameBlacklisted) {
+                const list = state.settings.auto_add_excluded_games || [];
+                state.settings.auto_add_excluded_games = list.filter(g => g.toLowerCase() !== (campaign.game_name || '').toLowerCase());
+                saveSettings();
+            } else {
+                addGameToBlacklist(campaign.game_name);
+            }
+            renderBlacklistedGames([...(state.settings.auto_add_excluded_games || [])]);
+            renderInventory();
         });
 
         // Link account button
@@ -1953,6 +1978,7 @@ function renderInventory() {
             const btnGroup = makeElement('div', { class: 'campaign-status-btns' });
             btnGroup.appendChild(farmToggle);
             btnGroup.appendChild(ignoreToggle);
+            btnGroup.appendChild(blacklistToggle);
             btnGroup.appendChild(toggleBtn);
             el.appendChild(btnGroup);
         });

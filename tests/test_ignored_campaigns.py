@@ -148,3 +148,18 @@ class TestIgnoredCampaignIdsSettingsWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBlacklistedGame(unittest.TestCase):
+    def _campaign(self, game_name, blacklist):
+        twitch = MagicMock()
+        twitch.settings.ignored_campaign_ids = []
+        twitch.settings.auto_add_excluded_games = blacklist
+        return DropsCampaign(twitch, _campaign_data("camp-new", game_name), {})
+
+    def test_every_campaign_of_a_blacklisted_game_is_ignored(self):
+        self.assertTrue(self._campaign("Shakes and Fidget", ["shakes and fidget"]).ignored)
+
+    def test_other_games_are_not_affected(self):
+        self.assertFalse(self._campaign("Kakele Online", ["Shakes and Fidget"]).ignored)
+        self.assertFalse(self._campaign("Kakele Online", []).ignored)

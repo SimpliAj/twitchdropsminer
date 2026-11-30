@@ -471,7 +471,13 @@
       "drop_few": "drops",
       "drops_left_format": "{count} {drops} left",
       "link_unverified_badge": "LINK UNVERIFIED",
-      "link_unverified_badge_title": "Link state unknown - mining because \"Mine unverified links\" is on"
+      "link_unverified_badge_title": "Link state unknown - mining because \"Mine unverified links\" is on",
+      "game_blacklisted_badge": "GAME BLACKLISTED",
+      "game_blacklisted_title": "This game is blacklisted: none of its campaigns are mined, new ones included",
+      "blacklist_game_btn": "⛔ Blacklist game",
+      "unblacklist_game_btn": "↩ Unblacklist game",
+      "blacklist_game_title": "Never mine this game: all its campaigns, also new ones, are skipped",
+      "unblacklist_game_title": "Mine this game again"
     },
     "system": {
       "header": "System",

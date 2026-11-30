@@ -109,7 +109,12 @@ class DropsCampaign:
         # unlike eligible/linked (Twitch account state) or blacklisted_drop_ids
         # (per-drop), this is a per-campaign preference so the game and its
         # other campaigns keep mining normally.
-        return self.id in getattr(self._twitch.settings, "ignored_campaign_ids", [])
+        settings = self._twitch.settings
+        if self.id in getattr(settings, "ignored_campaign_ids", []):
+            return True
+        # "Blacklisted Games": every campaign of the game, including ones that appear later
+        name = self.game.name.lower()
+        return any(g.lower() == name for g in getattr(settings, "auto_add_excluded_games", []) or [])
 
     @cached_property
     def has_badge_or_emote(self) -> bool:

@@ -184,7 +184,13 @@
       "sub_only": "🔒 Nur mit Abo",
       "sub_only_title": "Benötigt ein Kanal-Abo — durch Zuschauen nicht verdienbar",
       "drop_few": "Drops",
-      "drops_left_format": "{count} {drops} übrig"
+      "drops_left_format": "{count} {drops} übrig",
+      "game_blacklisted_badge": "SPIEL GESPERRT",
+      "game_blacklisted_title": "Dieses Spiel ist gesperrt: keine seiner Kampagnen wird gemined, auch keine neuen",
+      "blacklist_game_btn": "⛔ Spiel sperren",
+      "unblacklist_game_btn": "↩ Spiel freigeben",
+      "blacklist_game_title": "Dieses Spiel nie minen: alle Kampagnen, auch neue, werden übersprungen",
+      "unblacklist_game_title": "Dieses Spiel wieder minen"
     },
     "settings": {
       "general": {
