@@ -172,6 +172,23 @@ def v2(embed: discord.Embed, view: discord.ui.View | None = None) -> discord.ui.
 GITHUB_URL = "https://github.com/SimpliAj/twitchdropsminer"
 
 
+def _num(value) -> int:
+    """A count from a linked (untrusted) dashboard: whole numbers only, anything else is 0."""
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 10**12 else 0
+
+
+def _clean_snapshot(snap) -> dict:
+    """A stored live-stats snapshot with only well-typed, bounded values."""
+    if not isinstance(snap, dict):
+        return {}
+    strategies = snap.get("strategies") if isinstance(snap.get("strategies"), dict) else {}
+    return {
+        **{k: _num(snap.get(k)) for k in ("drops", "wins", "losses", "net", "staked")},
+        "strategies": {k[:40]: _num(v) for k, v in list(strategies.items())[:10] if isinstance(k, str)},
+        "seen": snap["seen"] if isinstance(snap.get("seen"), str) else "",
+    }
+
+
 def live_stats_layout(
     total_drops: int, today_drops: int, total_cp: int, cp_today: int, online: int, miners: int,
     wins: int, losses: int, net: int, staked: int, strategy: str | None,
@@ -583,37 +600,44 @@ class TwitchDropsBot(discord.Client):
                     stats = await api_get(session, pairing["url"], pairing["token"], "/api/stats")
                     history = await api_get(session, pairing["url"], pairing["token"], "/api/drops-history")
                     pred_data = await api_get(session, pairing["url"], pairing["token"], "/api/predictions")
-                    snap = {"drops": stats.get("total_claims", 0) if isinstance(stats, dict) else 0,
+                    snap = {"drops": _num(stats.get("total_claims")) if isinstance(stats, dict) else 0,
                             "wins": 0, "losses": 0, "net": 0, "staked": 0, "strategies": {}}
-                    for pr in (pred_data.get("predictions", []) if isinstance(pred_data, dict) else []):
-                        if pr.get("strategy"):
+                    preds = pred_data.get("predictions", []) if isinstance(pred_data, dict) else []
+                    for pr in (preds if isinstance(preds, list) else [])[:5000]:
+                        if not isinstance(pr, dict):
+                            continue
+                        if isinstance(pr.get("strategy"), str) and pr["strategy"]:
                             snap["strategies"][pr["strategy"]] = snap["strategies"].get(pr["strategy"], 0) + 1
-                        bet = pr.get("points_bet", 0)
+                        bet = _num(pr.get("points_bet"))
                         if pr.get("result") == "WIN":
                             snap["wins"] += 1
-                            snap["net"] += pr.get("points_won", 0) - bet
+                            snap["net"] += _num(pr.get("points_won")) - bet
                             snap["staked"] += bet
                         elif pr.get("result") == "LOSE":
                             snap["losses"] += 1
                             snap["net"] -= bet
                             snap["staked"] += bet
                     if isinstance(history, list):
-                        today_drops += sum(1 for d in history if d.get("timestamp", "").startswith(today_str))
+                        today_drops += sum(
+                            1 for d in history
+                            if isinstance(d, dict) and isinstance(d.get("timestamp"), str) and d["timestamp"].startswith(today_str)
+                        )
                     snap["seen"] = datetime.now(timezone.utc).isoformat()
+                    snap = _clean_snapshot(snap)
                     pairing["live_cache"] = snap
                     changed = True
                     online += 1
                 except Exception:
-                    snap = pairing.get("live_cache") or {}  # offline: its last known totals still count
+                    snap = _clean_snapshot(pairing.get("live_cache"))  # offline: its last known totals still count
                 total_drops += snap.get("drops", 0)
                 pred_wins += snap.get("wins", 0)
                 pred_losses += snap.get("losses", 0)
                 pred_net += snap.get("net", 0)
                 pred_total_bet += snap.get("staked", 0)
                 strategy_counter.update(snap.get("strategies", {}))
-                total_cp += pairing.get("cp_total_earned", 0)
+                total_cp += _num(pairing.get("cp_total_earned"))
                 if pairing.get("cp_today_date") == today_str:
-                    cp_today_total += pairing.get("cp_today", 0)
+                    cp_today_total += _num(pairing.get("cp_today"))
         if changed:
             save_pairings(self.users_data)
 
