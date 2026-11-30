@@ -20,14 +20,24 @@ class Game:
         self.name: str = data.get("displayName") or data["name"]
         if "slug" in data:
             self.slug = data["slug"]
-        # Store box art URL if available (used for game icons in UI)
-        self.box_art_url: str | None = data.get("boxArtURL")
+        # Store box art URL if available (used for game icons in UI); some come as a size template
+        art = data.get("boxArtURL")
+        self.box_art_url: str | None = art.replace("{width}x{height}", "120x160") if isinstance(art, str) and art else None
+        if self.box_art_url:
+            Game._known_art[self.id] = self.box_art_url
+
+    # Box art seen on any campaign, so a game built from stream data (no art) shows it too.
+    _known_art: dict[int, str] = {}  # noqa: RUF012
 
     @property
     def icon_url(self) -> str:
-        # Stream data carries no box art. Twitch serves most categories by id like this
-        # (a few only as a grey placeholder), so campaign art is preferred where it exists.
-        return self.box_art_url or f"https://static-cdn.jtvnw.net/ttv-boxart/{self.id}-120x160.jpg"
+        # Stream data carries no box art. Twitch serves most categories by id like this, but some
+        # (e.g. GTA VI, IGDB-named) only as a grey placeholder, so known campaign art comes first.
+        return (
+            self.box_art_url
+            or Game._known_art.get(self.id)
+            or f"https://static-cdn.jtvnw.net/ttv-boxart/{self.id}-120x160.jpg"
+        )
 
     def __str__(self) -> str:
         return self.name

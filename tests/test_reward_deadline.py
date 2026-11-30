@@ -28,3 +28,13 @@ def test_past_or_late_window_is_ignored():
     late = (datetime.now(timezone.utc) + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
     c = _campaign(late)
     assert _deadline(c) == c.ends_at
+
+
+def test_game_icon_uses_art_known_from_a_campaign():
+    from src.models.game import Game
+
+    Game({"id": "1867279146", "name": "Grand Theft Auto VI",
+          "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/1867279146_IGDB-{width}x{height}.jpg"})
+    from_stream = Game({"id": "1867279146", "name": "Grand Theft Auto VI"})
+    assert from_stream.icon_url == "https://static-cdn.jtvnw.net/ttv-boxart/1867279146_IGDB-120x160.jpg"
+    assert Game({"id": "999", "name": "X"}).icon_url.endswith("/999-120x160.jpg")
