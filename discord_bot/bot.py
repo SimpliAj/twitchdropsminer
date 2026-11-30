@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import os
+import re
 import json
 import logging
 import secrets
@@ -267,6 +268,11 @@ RELAY: dict[str, dict] = {}  # secret_hash -> {data, commands, last_push, last_r
 _relay_pair_hits: dict[str, list] = {}
 
 
+def _safe_name(value) -> str:
+    """Instance names come from untrusted miners and end up in Discord text: letters, digits, space, _ . - only."""
+    return re.sub(r"[^A-Za-z0-9 _.-]", "_", value)[:40].strip() if isinstance(value, str) else ""
+
+
 def _relay_entry(name: str, linked: bool, expires: float | None = None) -> dict:
     return {"data": {}, "commands": [], "last_push": float("-inf"), "last_req": float("-inf"),
             "name": name, "linked": linked, "expires": expires}
@@ -313,6 +319,8 @@ def relay_link_code(users_data: dict, uid: str, code: str, name: str = "default"
 async def relay_pair_start(request: web.Request) -> web.Response:
     # only nginx on this host can reach the relay port (127.0.0.1), and it overwrites X-Real-IP
     ip = (request.headers.get("X-Real-IP") if request.remote == "127.0.0.1" else None) or request.remote or "?"
+    if ":" in ip:  # one IPv6 user gets a whole /64, so limit per /64
+        ip = ":".join(ip.split(":")[:4])
     now = time.monotonic()
     hits = [t for t in _relay_pair_hits.get(ip, []) if now - t < 600]
     if len(hits) >= 10:
@@ -326,12 +334,10 @@ async def relay_pair_start(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
-    name = body.get("name") if isinstance(body, dict) else None
-    name = name[:40] if isinstance(name, str) else ""
+    name = _safe_name(body.get("name") if isinstance(body, dict) else None)
     _relay_purge()
-    while len(RELAY_PENDING) >= 200:  # global cap: drop the oldest code instead of locking everyone out
-        oldest = min(RELAY_PENDING, key=lambda c: RELAY_PENDING[c]["expires"])
-        RELAY.pop(RELAY_PENDING.pop(oldest)["secret_hash"], None)
+    if len(RELAY_PENDING) >= 1000:  # unlinked entries are small; never evict someone else's code
+        return web.json_response({"error": "busy, try again later"}, status=429)
     while True:
         code = "DROPS-" + "".join(secrets.choice(RELAY_ALPHABET) for _ in range(6))
         if code not in RELAY_PENDING:
@@ -387,8 +393,7 @@ async def relay_pair_sibling(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
-    name = body.get("name") if isinstance(body, dict) else None
-    name = (name[:40].strip() if isinstance(name, str) else "") or "instance"
+    name = _safe_name(body.get("name") if isinstance(body, dict) else None) or "instance"
     pairings = client.users_data.setdefault(owner, {})
     if len(pairings) >= 10:
         return web.json_response({"error": "too many linked miners"}, status=429)
