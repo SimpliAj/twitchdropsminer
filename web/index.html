@@ -1231,31 +1231,31 @@
                                 <span class="help-section-icon">🤖</span>
                                 <h2>Discord Bot</h2>
                             </div>
-                            <p>Control your miner and receive live notifications directly from Discord. Supports multiple servers simultaneously.</p>
+                            <p>Control your miner and receive live notifications directly from Discord. Works from a Raspberry Pi, home PC or Docker too: no public URL or port forwarding needed.</p>
 
                             <h3>Setup</h3>
                             <div class="help-steps">
                                 <div class="help-step">
                                     <div class="help-step-num">1</div>
                                     <div class="help-step-body">
-                                        <strong>Generate a pairing code</strong>
-                                        <p>Go to <strong>Settings → Discord Bot</strong> and click <strong>Generate code</strong>. A code like <code>DROPS-A1B2C3D4</code> is shown (valid for 10 minutes).</p>
+                                        <strong>Get a code</strong>
+                                        <p>Go to <strong>Settings → Notifications → Discord Bot</strong> and click <strong>Connect Discord</strong>. A code like <code>DROPS-7K2Q9M</code> is shown (valid for 10 minutes).</p>
                                     </div>
                                 </div>
                                 <div class="help-step">
                                     <div class="help-step-num">2</div>
                                     <div class="help-step-body">
                                         <strong>Link from Discord</strong>
-                                        <p>In any Discord server or DM where the bot is present, run:</p>
-                                        <div class="help-code">/link http://your-server:8080 DROPS-A1B2C3D4</div>
-                                        <p>The bot replies with ✅ Connected when the link is established.</p>
+                                        <p>In a Discord server where the bot is present, run:</p>
+                                        <div class="help-code">/link code:DROPS-7K2Q9M</div>
+                                        <p>The bot replies with ✅ Connected, and the dashboard shows <strong>Connected to Discord ✓</strong>. Other miners on this computer join your link by themselves.</p>
                                     </div>
                                 </div>
                                 <div class="help-step">
                                     <div class="help-step-num">3</div>
                                     <div class="help-step-body">
                                         <strong>Set notification channels (optional)</strong>
-                                        <p>Run <code>/setchannel drops</code> and/or <code>/setchannel points</code> in the channels where you want alerts sent.</p>
+                                        <p>Run <code>/setchannel drops</code>, <code>points</code>, <code>bets</code> or <code>campaigns</code> in the channels where you want alerts sent.</p>
                                     </div>
                                 </div>
                             </div>
@@ -1264,11 +1264,11 @@
                             <table class="help-table">
                                 <thead><tr><th>Command</th><th>Description</th></tr></thead>
                                 <tbody>
-                                    <tr><td><code>/link &lt;url&gt; &lt;code&gt;</code></td><td>Connect this Discord server to your dashboard instance</td></tr>
-                                    <tr><td><code>/unlink</code></td><td>Disconnect the bot from this server</td></tr>
+                                    <tr><td><code>/link code:&lt;code&gt;</code></td><td>Connect a miner (code from <strong>Connect Discord</strong>)</td></tr>
+                                    <tr><td><code>/unlink [name]</code></td><td>Disconnect a miner</td></tr>
                                     <tr><td><code>/setchannel drops</code></td><td>Send drop claim notifications to the current channel</td></tr>
                                     <tr><td><code>/setchannel points</code></td><td>Send Channel Points notifications to the current channel</td></tr>
-                                    <tr><td><code>/dashboard</code></td><td>Post a live embed showing miner status (auto-updates every 30 s)</td></tr>
+                                    <tr><td><code>/dashboard</code></td><td>Post a live card with miner status and Pause/Resume, Switch Mode, Campaigns, Last Drops and Refresh buttons</td></tr>
                                 </tbody>
                             </table>
 

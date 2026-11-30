@@ -154,7 +154,7 @@ Your Twitch session is sent to the helper for each mint (about every 16 h), so o
 
 ## 🤖 Discord
 
-[➕ Add the bot](https://discord.com/oauth2/authorize?client_id=1513555081218359506&permissions=84992&integration_type=0&scope=bot), then **Settings → Discord Bot → Generate code** and run `/link <dashboard-url> <code>` in Discord. `/setchannel drops`, `/setchannel points` and `/dashboard` set up notifications and a live embed. Prefer no bot? Add webhook URLs in Settings instead. Details: [Discord Bot](../../wiki/Discord-Bot), [Discord Webhook](../../wiki/Discord-Webhook).
+[➕ Add the bot](https://discord.com/oauth2/authorize?client_id=1513555081218359506&permissions=84992&integration_type=0&scope=bot), then click **Settings → Notifications → Discord Bot → Connect Discord** and run `/link code:<code>` in Discord. Works from a Raspberry Pi, home PC, Docker or the desktop apps: the miner connects out to the bot, so no public URL or port forwarding is needed, and other miners on the same computer join by themselves. `/setchannel drops|points|bets|campaigns` and `/dashboard` (live card with Pause/Resume and more) do the rest. More: [Discord Bot wiki page](../../wiki/Discord-Bot).
 
 ## 🔒 Remote access
 
