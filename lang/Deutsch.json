@@ -247,7 +247,12 @@
         "drops_label": "🎁 Drops: ",
         "points_label": "💰 Punkte: ",
         "clear_confirm": "Den {type}-Benachrichtigungskanal leeren?",
-        "health_label": "🩺 Health: "
+        "health_label": "🩺 Health: ",
+        "connect": "Mit Discord verbinden",
+        "copy_command": "Befehl kopieren",
+        "copied": "Kopiert",
+        "link_connected": "Mit Discord verbunden ✓",
+        "advanced": "Erweitert: mit öffentlicher URL verknüpfen"
       },
       "notifications_header": "Benachrichtigungen",
       "push_enabled": "Browser-Push-Benachrichtigungen",

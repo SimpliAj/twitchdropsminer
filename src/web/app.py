@@ -37,7 +37,7 @@ from src.config.paths import (
 from src.desktop import AutostartError, AutostartManager, login_gate, restart_process, updater
 from src.desktop import parallel as parallel_accounts
 from src.desktop.runtime import configured_port
-from src.services import update_announcer
+from src.services import bot_link, update_announcer
 from src.services.pause_timer import pause_deadline
 from src.web.diagnostics_api import DiagnosticsAPI
 from src.web.host_guard import HostGuardMiddleware
@@ -529,6 +529,7 @@ def set_managers(gui: WebGUIManager, twitch: Twitch):
     gui.set_socketio(sio)
     _patch_status_for_persistence(gui)
     asyncio.create_task(_auto_resume_mode())
+    bot_link.start_if_linked()
     asyncio.create_task(
         update_announcer.announce_loop(lambda: twitch_client.settings.discord_webhook_health)
     )
@@ -1901,6 +1902,34 @@ async def pair_claim(req: PairClaimRequest):
     _save_bot_token(token)
     del _pair_codes[req.code]
     return {"token": token}
+
+
+class BotLinkStart(BaseModel):
+    name: str = Field(default="", max_length=40)
+
+
+@app.post("/api/bot-link/start")
+async def bot_link_start(request: Request, req: BotLinkStart | None = None):
+    _browser_session_only(request, "Discord linking")
+    name = (req.name if req else "").strip() or os.environ.get("TDM_LABEL") or "default"
+    try:
+        return await bot_link.start_pairing(name)
+    except Exception as e:
+        logger.warning("bot_link: pairing failed: %s", type(e).__name__)
+        raise HTTPException(status_code=502, detail="Could not reach the Discord relay") from e
+
+
+@app.get("/api/bot-link/status")
+async def bot_link_status(request: Request):
+    _browser_session_only(request, "Discord linking")
+    return bot_link.status()
+
+
+@app.delete("/api/bot-link")
+async def bot_link_unlink(request: Request):
+    _browser_session_only(request, "Discord linking")
+    bot_link.unlink()
+    return {"success": True}
 
 
 @app.get("/api/pair/status")

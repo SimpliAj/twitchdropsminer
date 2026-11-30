@@ -1,12 +1,16 @@
 import asyncio
+import hashlib
 import os
 import json
 import logging
+import secrets
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 import aiohttp
 import discord
+from aiohttp import web
 from discord import app_commands
 from discord.ext import tasks
 
@@ -252,7 +256,129 @@ def success_embed(description: str) -> discord.Embed:
     return e
 
 
+# --- Relay: TDM instances behind NAT push their data to us (see relay_protocol.md) ---
+RELAY_PATHS = ("/api/status", "/api/stats", "/api/idle-watch/status", "/api/wanted-items",
+               "/api/campaigns", "/api/drops-history", "/api/predictions")
+RELAY_COMMANDS = ("/api/pause", "/api/resume", "/api/idle-watch/switch", "/api/daily-points")
+RELAY_FRESH = 120  # seconds since last push for a relay instance to count as online
+RELAY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+RELAY_PENDING: dict[str, dict] = {}  # code -> {secret_hash, name, expires}
+RELAY: dict[str, dict] = {}  # secret_hash -> {data, commands, last_push, last_req, name, linked, expires}
+_relay_pair_hits: dict[str, list] = {}
+
+
+def _relay_entry(name: str, linked: bool, expires: float | None = None) -> dict:
+    return {"data": {}, "commands": [], "last_push": float("-inf"), "last_req": float("-inf"),
+            "name": name, "linked": linked, "expires": expires}
+
+
+def relay_rebuild(users_data: dict) -> None:
+    for pairings in users_data.values():
+        for p in (pairings or {}).values():
+            if isinstance(p, dict) and str(p.get("url", "")).startswith("relay://"):
+                RELAY.setdefault(p["url"][8:], _relay_entry("", True))
+
+
+def _relay_purge() -> None:
+    now = time.monotonic()
+    for code in [c for c, v in RELAY_PENDING.items() if v["expires"] < now]:
+        del RELAY_PENDING[code]
+    for h in [h for h, v in RELAY.items() if not v["linked"] and v["expires"] < now]:
+        del RELAY[h]
+
+
+def relay_link_code(users_data: dict, uid: str, code: str, name: str = "default") -> bool:
+    """Turn a pending relay code into a normal pairing for uid. False if code unknown/expired."""
+    _relay_purge()
+    pend = RELAY_PENDING.get(code.replace(" ", "").upper())
+    if not pend or pend["secret_hash"] not in RELAY:
+        return False
+    del RELAY_PENDING[code.replace(" ", "").upper()]
+    h = pend["secret_hash"]
+    old = users_data.get(uid, {}).get(name)
+    if old and str(old.get("url", "")).startswith("relay://") and old["url"][8:] != h:
+        RELAY.pop(old["url"][8:], None)
+    RELAY[h].update(linked=True, expires=None)
+    users_data.setdefault(uid, {})[name] = {
+        "url": f"relay://{h}",
+        "token": "",
+        "last_drop_count": 0,
+        "last_drop_timestamp": None,
+        "channels": {"drops": None, "logs": None, "points": None, "bets": None, "campaigns": None},
+    }
+    save_pairings(users_data)
+    return True
+
+
+async def relay_pair_start(request: web.Request) -> web.Response:
+    ip = request.headers.get("X-Real-IP") or request.remote or "?"
+    now = time.monotonic()
+    hits = [t for t in _relay_pair_hits.get(ip, []) if now - t < 600]
+    if len(hits) >= 10:
+        _relay_pair_hits[ip] = hits
+        return web.json_response({"error": "rate limited"}, status=429)
+    hits.append(now)
+    _relay_pair_hits[ip] = hits
+    for k in [k for k, v in _relay_pair_hits.items() if not v or now - v[-1] >= 600]:
+        del _relay_pair_hits[k]
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = body.get("name") if isinstance(body, dict) else None
+    name = name[:40] if isinstance(name, str) else ""
+    _relay_purge()
+    while True:
+        code = "DROPS-" + "".join(secrets.choice(RELAY_ALPHABET) for _ in range(6))
+        if code not in RELAY_PENDING:
+            break
+    secret = secrets.token_urlsafe(32)
+    h = hashlib.sha256(secret.encode()).hexdigest()
+    RELAY_PENDING[code] = {"secret_hash": h, "name": name, "expires": now + 600}
+    RELAY[h] = _relay_entry(name, False, now + 600)
+    return web.json_response({"code": code, "secret": secret, "expires_in": 600})
+
+
+async def relay_push(request: web.Request) -> web.Response:
+    auth = request.headers.get("Authorization", "")
+    secret = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+    _relay_purge()
+    h = hashlib.sha256(secret.encode()).hexdigest()
+    entry = RELAY.get(h) if secret else None
+    if entry is None:
+        return web.json_response({"error": "unknown secret"}, status=401)
+    now = time.monotonic()
+    if now - entry["last_req"] < 5:
+        return web.json_response({"error": "too fast"}, status=429)
+    entry["last_req"] = now
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "invalid json"}, status=400)
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        return web.json_response({"error": "data must be an object"}, status=400)
+    for k, v in data.items():
+        if k in RELAY_PATHS:
+            entry["data"][k] = v
+    entry["last_push"] = now
+    cmds, entry["commands"] = entry["commands"], []
+    return web.json_response({"linked": entry["linked"], "commands": cmds})
+
+
+def make_relay_app() -> web.Application:
+    app = web.Application(client_max_size=2 * 1024 * 1024)
+    app.router.add_post("/v1/pair/start", relay_pair_start)
+    app.router.add_post("/v1/push", relay_push)
+    return app
+
+
 async def api_get(session: aiohttp.ClientSession, url: str, token: str, path: str):
+    if url.startswith("relay://"):
+        entry = RELAY.get(url[8:])
+        if not entry or time.monotonic() - entry["last_push"] > RELAY_FRESH or path not in entry["data"]:
+            raise aiohttp.ClientError("relay instance offline")
+        return entry["data"][path]
     async with session.get(
         f"{url.rstrip('/')}{path}",
         headers={"X-Bot-Token": token},
@@ -263,6 +389,16 @@ async def api_get(session: aiohttp.ClientSession, url: str, token: str, path: st
 
 
 async def api_post(session: aiohttp.ClientSession, url: str, token: str, path: str, body: dict | None = None):
+    if url.startswith("relay://"):
+        entry = RELAY.get(url[8:])
+        if not entry:
+            raise aiohttp.ClientError("relay instance unknown")
+        if path not in RELAY_COMMANDS:
+            raise aiohttp.ClientError(f"relay path not allowed: {path}")
+        if len(entry["commands"]) >= 50:
+            raise aiohttp.ClientError("relay command queue full")
+        entry["commands"].append({"id": secrets.token_hex(8), "method": "POST", "path": path, "body": body or {}})
+        return {"queued": True}
     async with session.post(
         f"{url.rstrip('/')}{path}",
         headers={"X-Bot-Token": token},
@@ -677,6 +813,8 @@ class TwitchDropsBot(discord.Client):
 
     async def setup_hook(self):
         self.users_data = load_pairings()
+        relay_rebuild(self.users_data)
+        await self._start_relay(int(os.environ.get("RELAY_PORT", "8791")))
         if self.users_data:
             log.info("Loaded pairings for users: %s", list(self.users_data.keys()))
         else:
@@ -686,6 +824,19 @@ class TwitchDropsBot(discord.Client):
         await self.tree.sync()
         log.info("Slash commands synced globally")
         self.poll_task.start()
+
+    async def _start_relay(self, port: int) -> web.AppRunner:
+        self._relay_runner = web.AppRunner(make_relay_app(), access_log=None)
+        await self._relay_runner.setup()
+        await web.TCPSite(self._relay_runner, "127.0.0.1", port).start()
+        log.info("Relay listening on 127.0.0.1:%s", port)
+        return self._relay_runner
+
+    async def close(self):
+        runner = getattr(self, "_relay_runner", None)
+        if runner:
+            await runner.cleanup()
+        await super().close()
 
     async def on_ready(self):
         log.info("Logged in as %s (ID: %s)", self.user, self.user.id)
@@ -1068,12 +1219,20 @@ def register_commands(bot: TwitchDropsBot):
 
     @bot.tree.command(name="link", description="Link your TwitchDropsMiner dashboard")
     @app_commands.describe(
-        url="Dashboard URL (e.g. http://your-vps:8081)",
-        code="Pairing code from Settings → Discord Bot",
+        code="Pairing code from your dashboard (Connect Discord)",
+        url="Dashboard URL (only for dashboards with a public URL)",
         name="Instance name (default: 'default')",
     )
-    async def cmd_link(interaction: discord.Interaction, url: str, code: str, name: str = "default"):
+    async def cmd_link(interaction: discord.Interaction, code: str, url: str | None = None, name: str = "default"):
         await interaction.response.defer(ephemeral=True)
+        if relay_link_code(bot.users_data, str(interaction.user.id), code, name):
+            log.info("User %s linked relay instance '%s'", interaction.user.id, name)
+            label = f"instance `{name}` " if name != "default" else ""
+            await interaction.followup.send(view=v2(success_embed(f"✅ Connected {label}to your dashboard.\n\n`/dashboard` and `/setchannel` work now.")), ephemeral=True)
+            return
+        if not url:
+            await interaction.followup.send(view=v2(error_embed("❌ Code not found or expired. Click Connect Discord in your dashboard again.")), ephemeral=True)
+            return
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.post(
@@ -1139,6 +1298,9 @@ def register_commands(bot: TwitchDropsBot):
         if uid not in bot.users_data or name not in bot.users_data[uid]:
             await interaction.response.send_message(view=v2(error_embed(f"❌ No instance `{name}` linked.")), ephemeral=True)
             return
+        old_url = str(bot.users_data[uid][name].get("url", ""))
+        if old_url.startswith("relay://"):
+            RELAY.pop(old_url[8:], None)
         del bot.users_data[uid][name]
         if not bot.users_data[uid]:
             del bot.users_data[uid]

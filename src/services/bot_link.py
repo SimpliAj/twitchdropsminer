@@ -1,0 +1,191 @@
+"""Relay client: links this miner to the Discord bot over outbound HTTPS only (no public URL)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import secrets
+import time
+from datetime import datetime, timezone
+
+import httpx
+
+from src.config.paths import DATA_DIR
+from src.utils.json_utils import json_load, json_save
+from src.version import __version__
+
+
+logger = logging.getLogger("TwitchDrops")
+
+RELAY_URL = os.environ.get("TDM_BOT_RELAY_URL", "https://tdm-helper.simpliaj.xyz")
+STATE_FILE = DATA_DIR / "bot_link.json"
+PUSH_INTERVAL = 15
+FULL_INTERVAL = 300
+LIGHT = ("/api/status", "/api/stats", "/api/idle-watch/status")
+FULL = ("/api/wanted-items", "/api/campaigns", "/api/drops-history", "/api/predictions")
+ALLOWED_COMMANDS = {
+    ("POST", "/api/pause"),
+    ("POST", "/api/resume"),
+    ("POST", "/api/idle-watch/switch"),
+    ("POST", "/api/daily-points"),
+}
+
+_task: asyncio.Task | None = None
+_runtime: dict = {"results": [], "last_full": 0.0, "claims": None, "last_ok": None, "error": None}
+
+
+def _load() -> dict:
+    return json_load(STATE_FILE, {"secret": "", "linked": False})
+
+
+def _save(secret: str, linked: bool) -> None:
+    json_save(STATE_FILE, {"secret": secret, "linked": linked})
+
+
+def _relay() -> httpx.AsyncClient:
+    return httpx.AsyncClient(base_url=RELAY_URL, timeout=15)
+
+
+def _local(token: str) -> httpx.AsyncClient:
+    from src.web.app import app  # lazy: app imports this module's endpoints
+
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://127.0.0.1",
+        headers={"X-Bot-Token": token},
+        timeout=30,
+    )
+
+
+def status() -> dict:
+    state = _load()
+    return {
+        "connected": bool(state["secret"]),
+        "linked": bool(state["secret"]) and bool(state["linked"]),
+        "last_ok": _runtime["last_ok"],
+        "error": _runtime["error"],
+    }
+
+
+def unlink() -> None:
+    STATE_FILE.unlink(missing_ok=True)
+    _runtime.update(results=[], last_full=0.0, claims=None, last_ok=None, error=None)
+
+
+def ensure_running() -> None:
+    global _task
+    if _task is None or _task.done():
+        _task = asyncio.create_task(_run())
+
+
+async def start_pairing(name: str) -> dict:
+    from src.web.app import _get_bot_token, _save_bot_token
+
+    if not _get_bot_token():
+        _save_bot_token(secrets.token_hex(32))
+    async with _relay() as relay:
+        resp = await relay.post("/v1/pair/start", json={"name": name[:40]})
+    resp.raise_for_status()
+    data = resp.json()
+    _save(data["secret"], False)
+    _runtime.update(results=[], last_full=0.0, claims=None, error=None)
+    if _task is not None and not _task.done():
+        _task.cancel()
+    ensure_running()
+    return {"code": data["code"], "expires_in": data.get("expires_in", 600)}
+
+
+async def _fetch(local: httpx.AsyncClient, paths) -> dict:
+    data = {}
+    for path in paths:
+        try:
+            resp = await local.get(path)
+            if resp.status_code == 200:
+                data[path] = resp.json()
+        except Exception as e:
+            logger.warning("bot_link: reading %s failed: %s", path, type(e).__name__)
+    return data
+
+
+async def _execute(local: httpx.AsyncClient, cmd: dict) -> dict:
+    method, path = str(cmd.get("method", "")).upper(), str(cmd.get("path", ""))
+    if (method, path) not in ALLOWED_COMMANDS:
+        logger.warning("bot_link: refused command %s %s", method, path)
+        return {"id": cmd.get("id"), "ok": False, "status": 403}
+    try:
+        resp = await local.request(method, path, json=cmd.get("body") or {})
+        return {"id": cmd.get("id"), "ok": resp.status_code < 400, "status": resp.status_code}
+    except Exception as e:
+        logger.warning("bot_link: command %s failed: %s", path, type(e).__name__)
+        return {"id": cmd.get("id"), "ok": False, "status": 500}
+
+
+async def push_once() -> bool | None:
+    """One push cycle. True ok, False retry later, None when the relay forgot us (secret cleared)."""
+    from src.web.app import _get_bot_token
+
+    state = _load()
+    if not state["secret"]:
+        return None
+    token = _get_bot_token()
+    if not token:
+        _runtime["error"] = "no local bot token"
+        return False
+    async with _local(token) as local:
+        data = await _fetch(local, LIGHT)
+        claims = (data.get("/api/stats") or {}).get("total_claims")
+        full_due = time.monotonic() - _runtime["last_full"] >= FULL_INTERVAL
+        extra = FULL if full_due else (("/api/drops-history",) if claims != _runtime["claims"] else ())
+        data.update(await _fetch(local, extra))
+        sent = list(_runtime["results"])
+        try:
+            async with _relay() as relay:
+                resp = await relay.post(
+                    "/v1/push",
+                    json={"version": __version__, "data": data, "results": sent},
+                    headers={"Authorization": f"Bearer {state['secret']}"},
+                )
+        except httpx.HTTPError as e:
+            _runtime["error"] = f"relay unreachable ({type(e).__name__})"
+            return False
+        if resp.status_code == 401:
+            unlink()
+            return None
+        if resp.status_code != 200:
+            _runtime["error"] = f"relay HTTP {resp.status_code}"
+            return False
+        body = resp.json()
+        _runtime["results"] = [r for r in _runtime["results"] if r not in sent]
+        if full_due:
+            _runtime["last_full"] = time.monotonic()
+        _runtime["claims"] = claims
+        for cmd in body.get("commands") or []:
+            _runtime["results"].append(await _execute(local, cmd))
+    if bool(body.get("linked")) != bool(state["linked"]):
+        _save(state["secret"], bool(body.get("linked")))
+    _runtime["last_ok"] = datetime.now(timezone.utc).isoformat()
+    _runtime["error"] = None
+    return True
+
+
+async def _run() -> None:
+    delay = PUSH_INTERVAL
+    while True:
+        try:
+            ok = await push_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.warning("bot_link: push failed: %s", type(e).__name__)
+            _runtime["error"] = type(e).__name__
+            ok = False
+        if ok is None:
+            return
+        delay = PUSH_INTERVAL if ok else min(delay * 2, 300)
+        await asyncio.sleep(delay)
+
+
+def start_if_linked() -> None:
+    if _load()["secret"]:
+        ensure_running()

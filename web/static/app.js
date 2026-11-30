@@ -2307,12 +2307,13 @@ function updateSettingsUI(settings) {
 
     // Update Discord bot pairing status (fetch live since WebSocket data lacks bot_paired)
     fetch(API_BASE + '/api/pair/status').then(r => r.json()).then(d => updateBotPairedUI(d.paired)).catch(() => updateBotPairedUI(settings.bot_paired || false));
+    botLinkPoll();
 }
 
 function updateBotPairedUI(paired) {
     const badge = document.getElementById('bot-status-badge');
     const revokeBtn = document.getElementById('bot-revoke-btn');
-    if (badge) {
+    if (badge && !botLinkConnected) {
         badge.replaceChildren();
         const span = document.createElement('span');
         span.style.color = paired ? '#1DA980' : '#8991A6';
@@ -2397,6 +2398,96 @@ async function botGenerateCode() {
         alert(tr('gui.common.error', 'Error: {error}', { error: e.message }));
     } finally {
         if (btn) { btn.disabled = false; btn.textContent = state.translations.gui?.settings?.discord_bot?.generate_code || 'Generate code'; }
+    }
+}
+
+let botLinkTimer = null;
+let botLinkCode = '';
+let botLinkConnected = false;
+
+function botLinkSetState(st) {
+    const connected = !!(st && st.linked);
+    botLinkConnected = connected;
+    const box = document.getElementById('bot-link-box');
+    const connectBtn = document.getElementById('bot-connect-btn');
+    const discBtn = document.getElementById('bot-link-disconnect-btn');
+    if (connectBtn) connectBtn.style.display = connected ? 'none' : '';
+    if (discBtn) discBtn.style.display = connected ? 'inline-block' : 'none';
+    if (connected) {
+        if (box) box.style.display = 'none';
+        clearInterval(botLinkTimer);
+        botLinkTimer = null;
+    }
+    const badge = document.getElementById('bot-status-badge');
+    if (badge && connected) {
+        badge.replaceChildren();
+        const span = document.createElement('span');
+        span.style.color = '#1DA980';
+        span.textContent = tr('gui.settings.discord_bot.link_connected', 'Connected to Discord ✓');
+        badge.appendChild(span);
+    }
+    return connected;
+}
+
+async function botLinkPoll() {
+    try {
+        const res = await fetch(API_BASE + '/api/bot-link/status');
+        if (!res.ok) return;
+        const st = await res.json();
+        if (!st.connected && botLinkTimer) {
+            // relay forgot us (unlinked in Discord or code expired): stop polling
+            clearInterval(botLinkTimer);
+            botLinkTimer = null;
+            const box = document.getElementById('bot-link-box');
+            if (box) box.style.display = 'none';
+        }
+        botLinkSetState(st);
+    } catch (e) {}
+}
+
+async function botLinkStart() {
+    const btn = document.getElementById('bot-connect-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch(API_BASE + '/api/bot-link/start', { method: 'POST' });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+        const data = await res.json();
+        botLinkCode = data.code;
+        document.getElementById('bot-link-code').textContent = data.code;
+        document.getElementById('bot-link-cmd').textContent = '/link code:' + data.code;
+        document.getElementById('bot-link-box').style.display = 'block';
+        clearInterval(botLinkTimer);
+        botLinkTimer = setInterval(botLinkPoll, 3000);
+    } catch (e) {
+        alert(tr('gui.common.error', 'Error: {error}', { error: e.message }));
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function botLinkCopy() {
+    const cmd = '/link code:' + botLinkCode;
+    const btn = document.getElementById('bot-link-copy-btn');
+    const done = () => {
+        if (!btn) return;
+        const old = btn.textContent;
+        btn.textContent = tr('gui.settings.discord_bot.copied', 'Copied');
+        setTimeout(() => { btn.textContent = old; }, 1500);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(cmd).then(done).catch(() => {});
+}
+
+async function botLinkDisconnect() {
+    if (!confirm(state.translations.gui?.settings?.discord_bot?.disconnect_confirm || 'Disconnect the Discord bot?')) return;
+    try {
+        const res = await fetch(API_BASE + '/api/bot-link', { method: 'DELETE' });
+        if (!res.ok) throw new Error(await res.text());
+        botLinkSetState({ linked: false });
+        const badge = document.getElementById('bot-status-badge');
+        if (badge) badge.replaceChildren();
+        fetch(API_BASE + '/api/pair/status').then(r => r.json()).then(d => updateBotPairedUI(d.paired)).catch(() => {});
+    } catch (e) {
+        alert(tr('gui.common.error', 'Error: {error}', { error: e.message }));
     }
 }
 
@@ -4095,6 +4186,12 @@ function applyTranslations(t) {
             if (dbExpires) dbExpires.textContent = db.expires;
             const dbGenBtn = document.getElementById('bot-generate-btn');
             if (dbGenBtn && !dbGenBtn.disabled) dbGenBtn.textContent = db.generate_code;
+            const setText = (id, v) => { const el = document.getElementById(id); if (el && v) el.textContent = v; };
+            setText('bot-connect-btn', db.connect);
+            setText('bot-link-copy-btn', db.copy_command);
+            setText('bot-link-expires', db.expires);
+            setText('bot-advanced-summary', db.advanced);
+            setText('bot-link-disconnect-btn', db.disconnect);
             const dbRevokeBtn = document.getElementById('bot-revoke-btn');
             if (dbRevokeBtn) dbRevokeBtn.textContent = db.disconnect;
             const dbInviteText = document.getElementById('settings-discord-bot-invite-text');
