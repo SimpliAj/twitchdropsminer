@@ -210,6 +210,7 @@ async def push_once() -> bool | None:
         _runtime["claims"] = claims
         for cmd in body.get("commands") or []:
             _runtime["results"].append(await _execute(local, cmd))
+        _runtime["soon"] = bool(body.get("commands"))  # report the new state quickly
     if bool(body.get("linked")) != bool(state["linked"]):
         _save(state["secret"], bool(body.get("linked")))
     _runtime["last_ok"] = datetime.now(timezone.utc).isoformat()
@@ -231,6 +232,8 @@ async def _run() -> None:
         if ok is None:
             return
         delay = PUSH_INTERVAL if ok else min(delay * 2, 300)
+        if ok and _runtime.pop("soon", False):
+            delay = 6  # the relay accepts a push every 5 s
         await asyncio.sleep(delay)
 
 

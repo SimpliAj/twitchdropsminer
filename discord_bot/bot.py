@@ -649,6 +649,28 @@ class DashboardView(discord.ui.View):
             return False
         return True
 
+    async def _after_command(self, interaction: discord.Interaction, pairing: dict, what: str) -> None:
+        """Relay miners run commands on their next check-in: say so, then refresh the card twice."""
+        if not str(pairing.get("url", "")).startswith("relay://"):
+            async with aiohttp.ClientSession() as session:
+                new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
+            await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
+            return
+        await interaction.followup.send(f"⏳ {what} sent to your miner. The dashboard updates in a few seconds.", ephemeral=True)
+        message = interaction.message
+
+        async def refresh_later() -> None:
+            for wait in (8, 12):
+                await asyncio.sleep(wait)
+                try:
+                    async with aiohttp.ClientSession() as session:
+                        new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
+                    await message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
+                except Exception as e:
+                    log.debug("Dashboard refresh after command failed: %s", e)
+
+        asyncio.create_task(refresh_later())
+
     async def _update_embed(self, interaction: discord.Interaction):
         pairing = self._pairing()
         if not pairing:
@@ -671,10 +693,9 @@ class DashboardView(discord.ui.View):
                 status = await api_get(session, pairing["url"], pairing["token"], "/api/status")
                 paused = status.get("paused", False)
                 await api_post(session, pairing["url"], pairing["token"], "/api/resume" if paused else "/api/pause")
-                new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
-            await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
+            await self._after_command(interaction, pairing, "Resume" if paused else "Pause")
         except Exception as e:
-            log.debug("Pause toggle error: %s", e)
+            log.warning("Pause toggle error: %s", e)
 
     @discord.ui.button(label="🎮 Switch Mode", style=discord.ButtonStyle.secondary, row=0)
     async def switch_mode(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -688,10 +709,9 @@ class DashboardView(discord.ui.View):
         try:
             async with aiohttp.ClientSession() as session:
                 await api_post(session, pairing["url"], pairing["token"], "/api/idle-watch/switch", {})
-                new_embed = await build_dashboard_embed(session, pairing["url"], pairing["token"])
-            await interaction.message.edit(view=v2(new_embed, DashboardView(self.owner_id, self.bot, self.pairing_name)))
+            await self._after_command(interaction, pairing, "Mode switch")
         except Exception as e:
-            log.debug("Switch mode error: %s", e)
+            log.warning("Switch mode error: %s", e)
 
     @discord.ui.button(label="📋 Campaigns", style=discord.ButtonStyle.secondary, row=0)
     async def show_campaigns(self, interaction: discord.Interaction, button: discord.ui.Button):
