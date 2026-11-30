@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import ipaddress
 import os
 import re
 import json
@@ -268,6 +269,17 @@ RELAY: dict[str, dict] = {}  # secret_hash -> {data, commands, last_push, last_r
 _relay_pair_hits: dict[str, list] = {}
 
 
+def _ip_bucket(ip: str) -> str:
+    """Rate-limit key: the IPv4 address, or the /48 of an IPv6 address (one user easily holds a /64 or more)."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6 and addr.ipv4_mapped:
+        return str(addr.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{addr}/48", strict=False)) if addr.version == 6 else str(addr)
+
+
 def _safe_name(value) -> str:
     """Instance names come from untrusted miners and end up in Discord text: letters, digits, space, _ . - only."""
     return re.sub(r"[^A-Za-z0-9 _.-]", "_", value)[:40].strip() if isinstance(value, str) else ""
@@ -319,8 +331,7 @@ def relay_link_code(users_data: dict, uid: str, code: str, name: str = "default"
 async def relay_pair_start(request: web.Request) -> web.Response:
     # only nginx on this host can reach the relay port (127.0.0.1), and it overwrites X-Real-IP
     ip = (request.headers.get("X-Real-IP") if request.remote == "127.0.0.1" else None) or request.remote or "?"
-    if ":" in ip:  # one IPv6 user gets a whole /64, so limit per /64
-        ip = ":".join(ip.split(":")[:4])
+    ip = _ip_bucket(ip)
     now = time.monotonic()
     hits = [t for t in _relay_pair_hits.get(ip, []) if now - t < 600]
     if len(hits) >= 10:
