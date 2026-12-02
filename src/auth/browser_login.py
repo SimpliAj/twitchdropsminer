@@ -474,11 +474,19 @@ async def _mint_integrity_token_plain_once(
     device id. The token is bound to the account and the device id, not to
     the IP, session id or user agent (confirmed live 2026-10-29).
     """
-    chrome = PlainChrome(
-        binary, "about:blank", env, no_sandbox=_needs_no_sandbox(), quiet=True, hidden=_IS_WINDOWS or _IS_MAC,
-        hidden_desktop=hidden_desktop, profile_prefix=MINT_PROFILE_PREFIX,
-    )
-    await chrome.start()
+    for attempt in (1, 2):
+        chrome = PlainChrome(
+            binary, "about:blank", env, no_sandbox=_needs_no_sandbox(), quiet=True, hidden=_IS_WINDOWS or _IS_MAC,
+            hidden_desktop=hidden_desktop, profile_prefix=MINT_PROFILE_PREFIX,
+        )
+        try:
+            # a busy machine (seen on a loaded server) can take more than 30 s to bring Chrome up
+            await chrome.start(timeout=60.0)
+            break
+        except RuntimeError as exc:
+            if attempt == 2 or hidden_desktop:  # Windows hidden desktop has its own fallback
+                raise
+            logger.info(f"Token browser didn't start ({exc}); trying once more")
     try:
         targets = (await chrome.call("Target.getTargets"))["result"]["targetInfos"]
         target = next(t for t in targets if t["type"] == "page")
