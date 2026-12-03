@@ -68,6 +68,26 @@ async def anonymous_gql(twitch: Twitch, query: str, variables: dict[str, Any]) -
     return await asyncio.wait_for(call(), timeout=15)
 
 
+ART_QUERY = "query($id:ID!){game(id:$id){boxArtURL(width:120,height:160)}}"
+_art_tried: set[int] = set()
+
+
+async def remember_box_art(twitch: Twitch, game: Game) -> None:
+    """Look up a game's box art once when no campaign carried it. Twitch serves some categories
+    (GTA VI) under an IGDB-named file, so the id-based URL would only show a grey placeholder."""
+    if game.box_art_url or game.id in Game._known_art or game.id in _art_tried:
+        return
+    _art_tried.add(game.id)
+    try:
+        data = await anonymous_gql(twitch, ART_QUERY, {"id": str(game.id)})
+        art = ((data.get("data") or {}).get("game") or {}).get("boxArtURL")
+    except Exception as exc:
+        logger.debug(f"Box art lookup failed: {type(exc).__name__}")
+        return
+    if isinstance(art, str) and art.startswith("https://"):
+        Game._known_art[game.id] = art
+
+
 async def search_categories(twitch: Twitch, query: str) -> list[str]:
     """Twitch category names matching the text; never raises."""
     try:

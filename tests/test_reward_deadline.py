@@ -54,3 +54,20 @@ def test_daily_watch_lookup_remembers_box_art():
     with patch.object(daily_watch, "anonymous_gql", AsyncMock(return_value=data)):
         assert asyncio.run(dw._find_channel("Some Game")) is None
     assert Game({"id": "424242", "name": "Some Game"}).icon_url.endswith("424242_IGDB-120x160.jpg")
+
+
+def test_remember_box_art_looks_up_once():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from src.models.game import Game
+    from src.services import daily_watch
+
+    g = Game({"id": "777001", "name": "No Campaign Game"})
+    data = {"data": {"game": {"boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/777001_IGDB-120x160.jpg"}}}
+    gql = AsyncMock(return_value=data)
+    with patch.object(daily_watch, "anonymous_gql", gql):
+        asyncio.run(daily_watch.remember_box_art(MagicMock(), g))
+        asyncio.run(daily_watch.remember_box_art(MagicMock(), g))
+    assert gql.await_count == 1
+    assert g.icon_url.endswith("777001_IGDB-120x160.jpg")

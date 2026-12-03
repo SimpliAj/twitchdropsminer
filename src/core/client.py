@@ -1270,6 +1270,9 @@ class Twitch:
         self, game: Game, *, limit: int = 20, drops_enabled: bool = True
     ) -> list[Channel]:
         """Delegate to ChannelService."""
+        from src.services.daily_watch import remember_box_art  # noqa: PLC0415
+
+        await remember_box_art(self, game)
         return await self._channel_service.get_live_streams(
             game, limit=limit, drops_enabled=drops_enabled
         )
