@@ -1091,6 +1091,10 @@ class Twitch:
             channel = Channel(self, id=user_data["id"], login=login, display_name=user_data.get("displayName"))
             channel.update_logo(user_data)
             channel._stream = Stream.from_get_stream(channel, user_data)
+            if channel.game is not None:
+                from src.services.daily_watch import remember_box_art  # noqa: PLC0415
+
+                await remember_box_art(self, channel.game)
             return channel
         except Exception as exc:
             logger.debug(f"Idle channel fetch failed for {login}: {exc}")
