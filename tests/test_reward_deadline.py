@@ -38,3 +38,19 @@ def test_game_icon_uses_art_known_from_a_campaign():
     from_stream = Game({"id": "1867279146", "name": "Grand Theft Auto VI"})
     assert from_stream.icon_url == "https://static-cdn.jtvnw.net/ttv-boxart/1867279146_IGDB-120x160.jpg"
     assert Game({"id": "999", "name": "X"}).icon_url.endswith("/999-120x160.jpg")
+
+
+def test_daily_watch_lookup_remembers_box_art():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from src.models.game import Game
+    from src.services import daily_watch
+
+    data = {"data": {"game": {"id": "424242", "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/424242_IGDB-120x160.jpg",
+                              "streams": {"edges": []}}}}
+    dw = daily_watch.DailyWatch.__new__(daily_watch.DailyWatch)
+    dw._twitch = MagicMock()
+    with patch.object(daily_watch, "anonymous_gql", AsyncMock(return_value=data)):
+        assert asyncio.run(dw._find_channel("Some Game")) is None
+    assert Game({"id": "424242", "name": "Some Game"}).icon_url.endswith("424242_IGDB-120x160.jpg")

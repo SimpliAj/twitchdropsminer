@@ -16,6 +16,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from src.config import WATCH_INTERVAL, ClientType
+from src.models.game import Game
 from src.utils import json_load, json_save
 
 
@@ -36,7 +37,7 @@ MAX_FAILS = 3
 CANDIDATES = 5
 
 STREAMS_QUERY = (
-    "query($name:String!,$n:Int!){game(name:$name){streams(first:$n){edges{node{"
+    "query($name:String!,$n:Int!){game(name:$name){id boxArtURL(width:120,height:160) streams(first:$n){edges{node{"
     "viewersCount broadcaster{login}}}}}}"
 )
 SEARCH_QUERY = (
@@ -136,7 +137,11 @@ class DailyWatch:
 
     async def _find_channel(self, game: str) -> Channel | None:
         data = await anonymous_gql(self._twitch, STREAMS_QUERY, {"name": game, "n": CANDIDATES})
-        edges = data["data"]["game"]["streams"]["edges"]
+        game_data = data["data"]["game"]
+        art = game_data.get("boxArtURL")
+        if isinstance(art, str) and art.startswith("https://") and str(game_data.get("id", "")).isdigit():
+            Game._known_art[int(game_data["id"])] = art  # games with no campaign show their real art too
+        edges = game_data["streams"]["edges"]
         # most viewed first, but only a channel the normal stream lookup can actually play
         for edge in sorted(edges, key=lambda e: -e["node"]["viewersCount"]):
             channel = await self._twitch._fetch_idle_channel_by_login(edge["node"]["broadcaster"]["login"])
