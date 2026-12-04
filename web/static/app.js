@@ -841,6 +841,15 @@ function renderChannelPointsTab() {
 const _BASE_TITLE = document.title;
 let _lastActiveCampaignCount = 0;
 
+// false for ignored campaigns, blacklisted games and games left out of a non-empty Games to Watch
+function campaignIsMined(c) {
+    const name = (c.game_name || '').toLowerCase();
+    if ((state.settings.ignored_campaign_ids || []).includes(c.id)) return false;
+    if ((state.settings.auto_add_excluded_games || []).some(g => g.toLowerCase() === name)) return false;
+    const watch = state.settings.games_to_watch || [];
+    return watch.length === 0 || watch.some(g => g.toLowerCase() === name);
+}
+
 function updateTitleBadge(count) {
     _lastActiveCampaignCount = count;
     const enabled = state.settings?.tab_counter_enabled !== false;
@@ -861,8 +870,9 @@ function updateStatus(status) {
     // Count remaining unclaimed drops for linked campaigns only
     const remainingDrops = Object.values(state.campaigns).reduce((sum, c) => {
         const { active } = getCampaignStatus(c);
-        if (!active || !c.linked) return sum;
-        return sum + Math.max(0, (c.total_drops || 0) - (c.claimed_drops || 0));
+        if (!active || !c.linked || !campaignIsMined(c)) return sum;
+        // drops that can still be earned by watching: not claimed, not sub-only, not blocked
+        return sum + (c.drops || []).filter(d => !d.is_claimed && !(d.required_subs > 0) && !isDropBlocked(d)).length;
     }, 0);
     updateTitleBadge(remainingDrops);
 }
@@ -1967,7 +1977,17 @@ function renderInventory() {
         const campaignStatus = makeElement('div', { class: 'campaign-status' }, '', el => {
             const infoGroup = makeElement('div', { class: 'campaign-status-info' });
             infoGroup.appendChild(makeElement('span', { class: 'campaign-status-text' }, statusText));
+            const subOnlyOpen = (campaign.drops || []).filter(d => !d.is_claimed && d.required_subs > 0).length;
             infoGroup.appendChild(makeElement('span', { class: 'campaign-claimed-count' }, `${campaign.claimed_drops} / ${campaign.total_drops} ${claimedCountText}`));
+            if (subOnlyOpen > 0 && !campaign.subscription_required) {
+                const allDone = campaign.claimed_drops + subOnlyOpen >= campaign.total_drops;
+                infoGroup.appendChild(makeElement('span', {
+                    class: `campaign-sub-note${allDone ? ' all-done' : ''}`,
+                    title: tr('gui.inventory.sub_only_title', "Needs a channel subscription — can't be earned by watching"),
+                }, allDone
+                    ? tr('gui.inventory.sub_rest', '✓ all watchable · {n} sub only', { n: subOnlyOpen })
+                    : tr('gui.inventory.sub_count', '🔒 {n} sub only', { n: subOnlyOpen })));
+            }
             if (campaign.subscription_required) {
                 infoGroup.appendChild(makeElement('span', {
                     class: 'campaign-tag-sub',

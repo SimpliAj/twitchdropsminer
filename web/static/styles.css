@@ -2944,3 +2944,6 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
     .pred-channel-meta { grid-area: meta; }
     .pred-channel-bar { grid-area: bar; }
 }
+
+.campaign-sub-note { font-size: .78rem; color: var(--ink-dim); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--seam); }
+.campaign-sub-note.all-done { color: #1DA980; border-color: rgba(29,169,128,.4); }

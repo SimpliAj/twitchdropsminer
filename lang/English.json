@@ -477,7 +477,9 @@
       "blacklist_game_btn": "⛔ Blacklist game",
       "unblacklist_game_btn": "↩ Unblacklist game",
       "blacklist_game_title": "Never mine this game: all its campaigns, also new ones, are skipped",
-      "unblacklist_game_title": "Mine this game again"
+      "unblacklist_game_title": "Mine this game again",
+      "sub_rest": "✓ all watchable · {n} sub only",
+      "sub_count": "🔒 {n} sub only"
     },
     "system": {
       "header": "System",

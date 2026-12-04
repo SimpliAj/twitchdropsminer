@@ -190,7 +190,9 @@
       "blacklist_game_btn": "⛔ Spiel sperren",
       "unblacklist_game_btn": "↩ Spiel freigeben",
       "blacklist_game_title": "Dieses Spiel nie minen: alle Kampagnen, auch neue, werden übersprungen",
-      "unblacklist_game_title": "Dieses Spiel wieder minen"
+      "unblacklist_game_title": "Dieses Spiel wieder minen",
+      "sub_rest": "✓ alles Schaubare · {n} nur mit Abo",
+      "sub_count": "🔒 {n} nur mit Abo"
     },
     "settings": {
       "general": {
