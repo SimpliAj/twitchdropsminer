@@ -1212,7 +1212,7 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
 .inv-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .inv-pop-actions { display: flex; gap: 6px; }
 .inv-pop-group { border: 0; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
-.inv-pop-group legend { padding: 0; margin-bottom: 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); }
+.inv-pop-group legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink-dim); }
 .inv-pop-group .filter-checkbox span { font-size: 14px; }
 .filter-checkbox { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
 .filter-checkbox input[type="checkbox"] { cursor: pointer; width: 16px; height: 16px; accent-color: var(--ore); }
