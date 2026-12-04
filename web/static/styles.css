@@ -1212,7 +1212,9 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
 .game-tags-display:empty { margin-top: 0; }
 
 @media (max-width: 600px) {
-    .inv-sort { max-width: 110px; }
+    .inv-bar { flex-wrap: wrap; }
+    .inv-bar .game-dropdown-container { flex: 1 1 100%; }
+    .inv-sort { max-width: none; flex: 1 1 0; min-width: 0; }
     .inv-pop-backdrop { position: fixed; inset: 0; z-index: 1190; background: rgba(0,0,0,.5); }
     .inv-pop { position: fixed; z-index: 1200; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 80vh; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
     .inv-pop-group .filter-checkbox { min-height: 36px; }
