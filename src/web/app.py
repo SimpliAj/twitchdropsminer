@@ -16,7 +16,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import socketio
 from fastapi import FastAPI, HTTPException, Request
@@ -594,6 +594,7 @@ class SettingsUpdate(BaseModel):
     minimum_refresh_interval_minutes: int | None = Field(None, ge=1, le=1440)
     inventory_filters: dict | None = None
     inventory_list_view: bool | None = None
+    inventory_sort: Literal["default", "ending", "progress"] | None = None
     allow_unknown_link: bool | None = None
     prefer_small_streamers: bool | None = None
     mining_benefits: dict[str, bool] | None = None

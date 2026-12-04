@@ -1790,6 +1790,20 @@ function renderManualClaims() {
     });
 }
 
+// Inventory order: "ending" = soonest end first, "progress" = closest to done first; mined campaigns before skipped ones
+function sortCampaigns(list) {
+    const mode = state.settings.inventory_sort || 'default';
+    if (mode === 'default') return list;
+    const ends = c => Date.parse(c.ends_at || c.endAt || '') || Infinity;
+    const left = c => {
+        const open = (c.drops || []).filter(d => !d.is_claimed && !(d.required_subs > 0));
+        if (!open.length) return Infinity;
+        return Math.max(...open.map(d => Math.max(0, (d.required_minutes || 0) - (d.current_minutes || 0))));
+    };
+    const key = mode === 'ending' ? ends : left;
+    return [...list].sort((a, b) => (campaignIsMined(b) - campaignIsMined(a)) || key(a) - key(b));
+}
+
 function renderInventory() {
     refreshTitleBadge();
     renderManualClaims();
@@ -1802,7 +1816,7 @@ function renderInventory() {
 
     // Apply filters
     const filters = getInventoryFilters();
-    const campaigns = allCampaigns.filter(campaign => campaignMatchesFilters(campaign, filters));
+    const campaigns = sortCampaigns(allCampaigns.filter(campaign => campaignMatchesFilters(campaign, filters)));
 
     if (allCampaigns.length === 0) {
         const emptyMsg = t.gui?.inventory?.no_campaigns || 'No campaigns loaded yet...';
@@ -3599,6 +3613,7 @@ async function _saveSettingsNow() {
         games_to_watch: state.settings.games_to_watch || [],
         inventory_filters: getInventoryFilters(),
         inventory_list_view: document.getElementById('inventory-list-view')?.checked || false,
+        inventory_sort: document.getElementById('inventory-sort')?.value || 'default',
         allow_unknown_link: document.getElementById('allow-unknown-link')?.checked || false,
         prefer_small_streamers: document.getElementById('prefer-small-streamers')?.checked || false,
         mining_benefits: {
@@ -5343,6 +5358,11 @@ document.addEventListener('DOMContentLoaded', () => {
         saveSettings();
         if (this.checked) autoAddLinkedGames();
     });
+    const sortSel = document.getElementById('inventory-sort');
+    if (sortSel) {
+        sortSel.value = state.settings.inventory_sort || 'default';
+        sortSel.addEventListener('change', () => { state.settings.inventory_sort = sortSel.value; saveSettings(); renderInventory(); });
+    }
     document.getElementById('tab-counter-toggle')?.addEventListener('change', function() {
         state.settings.tab_counter_enabled = this.checked;
         saveSettings();

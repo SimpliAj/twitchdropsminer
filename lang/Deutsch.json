@@ -192,7 +192,10 @@
       "blacklist_game_title": "Dieses Spiel nie minen: alle Kampagnen, auch neue, werden übersprungen",
       "unblacklist_game_title": "Dieses Spiel wieder minen",
       "sub_rest": "✓ alles Schaubare · {n} nur mit Abo",
-      "sub_count": "🔒 {n} nur mit Abo"
+      "sub_count": "🔒 {n} nur mit Abo",
+      "sort_default": "Standard",
+      "sort_ending": "Endet bald",
+      "sort_progress": "Fast fertig"
     },
     "settings": {
       "general": {

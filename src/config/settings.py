@@ -30,6 +30,7 @@ default_settings = {
     "games_to_watch": [],
     "language": DEFAULT_LANG,
     "inventory_list_view": False,
+    "inventory_sort": "default",
     "allow_unknown_link": False,
     "prefer_small_streamers": False,
     "inventory_filters": {
@@ -102,6 +103,7 @@ class Settings:
     games_to_watch: list[str]
     language: str
     inventory_list_view: bool
+    inventory_sort: str
     allow_unknown_link: bool
     prefer_small_streamers: bool
     inventory_filters: InventoryFilters

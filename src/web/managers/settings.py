@@ -150,6 +150,7 @@ class SettingsManager:
         should_trigger_update |= self.check_and_update_setting(
             "inventory_list_view", settings_data.get("inventory_list_view")
         )
+        self.check_and_update_setting("inventory_sort", settings_data.get("inventory_sort"))
         should_trigger_update |= self.check_and_update_setting(
             "mining_benefits", settings_data.get("mining_benefits"), True
         )
