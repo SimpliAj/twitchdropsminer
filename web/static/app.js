@@ -867,11 +867,15 @@ function updateStatus(status) {
         || watchingPrefixes.some(prefix => status.includes(prefix));
     if (!isWatching) setStatusGame(null);
     updateQCButtons(status);
-    // Count remaining unclaimed drops for linked campaigns only
-    const remainingDrops = Object.values(state.campaigns).reduce((sum, c) => {
+    refreshTitleBadge();
+}
+
+// Tab counter: drops that will still be mined (linked, active, not ignored/blacklisted/skipped, not sub-only, not blocked).
+// Recomputed when status, inventory or settings change, so it's right as soon as the inventory has loaded.
+function refreshTitleBadge() {
+    const remainingDrops = Object.values(state.campaigns || {}).reduce((sum, c) => {
         const { active } = getCampaignStatus(c);
         if (!active || !c.linked || !campaignIsMined(c)) return sum;
-        // drops that can still be earned by watching: not claimed, not sub-only, not blocked
         return sum + (c.drops || []).filter(d => !d.is_claimed && !(d.required_subs > 0) && !isDropBlocked(d)).length;
     }, 0);
     updateTitleBadge(remainingDrops);
@@ -1787,6 +1791,7 @@ function renderManualClaims() {
 }
 
 function renderInventory() {
+    refreshTitleBadge();
     renderManualClaims();
     const container = document.getElementById('inventory-grid');
     container.innerHTML = '';
@@ -5341,7 +5346,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('tab-counter-toggle')?.addEventListener('change', function() {
         state.settings.tab_counter_enabled = this.checked;
         saveSettings();
-        updateTitleBadge(_lastActiveCampaignCount || 0);
+        refreshTitleBadge();
     });
 
     // Inventory filters
