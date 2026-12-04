@@ -4662,6 +4662,21 @@ function renderPredictions(preds) {
             ...(refunded ? [{ label: tr('gui.analytics.pred_refunded', 'Refunded'), value: refunded }] : []),
             ...(unknown.length ? [{ label: tr('gui.analytics.pred_unknown', 'Unknown'), value: tr('gui.analytics.pred_unknown_value', '{count} ({points} pts staked)', { count: unknown.length, points: unknownStaked.toLocaleString() }) }] : [])]
             .forEach(c => { const div = document.createElement("div"); div.className = "stat-card"; if (c.color) div.style.color = c.color; div.textContent = `${c.label}: ${c.value}`; summaryEl.appendChild(div); });
+    // net per strategy, so modes can be compared on the same account
+    const byStrategy = {};
+    preds.filter(p => ["WIN", "LOSE"].includes(p.result)).forEach(p => {
+        const k = p.strategy || "?";
+        byStrategy[k] = (byStrategy[k] || 0) + (p.points_won || 0) - (p.points_bet || 0);
+    });
+    if (summaryEl && Object.keys(byStrategy).length > 1) {
+        Object.entries(byStrategy).forEach(([k, v]) => {
+            const div = document.createElement("div");
+            div.className = "stat-card";
+            div.style.color = v >= 0 ? "#1DA980" : "#E5484D";
+            div.textContent = `${k}: ${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString()} pts`;
+            summaryEl.appendChild(div);
+        });
+    }
     }
     renderPredictionChannelNet(preds);
     const tbody = document.getElementById("pred-tbody");

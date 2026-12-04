@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("TwitchDrops")
 
+VALUE_MIN_VOTERS = 10  # below this the vote split says nothing
+VALUE_MIN_PAYOUT = 1.3  # favourites paying less lost money in the bet history
+VALUE_MIN_EDGE = 0.10  # expected gain per point staked, after the vote-share estimate
+VALUE_KELLY_SHARE = 0.25  # quarter Kelly: the estimate is rough, so stake a quarter of the "ideal"
 MAX_HISTORY = 500
 MAX_KEPT_TOPICS = 5  # extra Predictions topics held for open bets, so they can't crowd out watching
 
@@ -106,6 +110,8 @@ class PredictionService:
         # an outcome nobody backed has no odds (0), not infinite ones
         def odds(o): return sum(points(x) for x in outcomes) / points(o) if points(o) else 0
 
+        if strategy == "VALUE":
+            return self._choose_value(outcomes, channel_name)
         if strategy == "MOST_VOTED":
             key = users
         elif strategy == "HIGH_ODDS":
@@ -141,7 +147,42 @@ class PredictionService:
         best = max(outcomes, key=key)
         return (best if key(best) > 0 else None), None  # no votes/points yet: nothing to go on
 
-    def _calc_amount(self, balance: int, cfg: dict) -> int:
+    def _choose_value(self, outcomes: list[dict], channel_name: str) -> tuple[dict | None, dict | None]:
+        """Bet only where the payout beats what the crowd's vote split says the chance is.
+
+        Voters (people) estimate the chance, wagered points set the payout. Favourites that pay
+        1.1-1.3x win often but lose money overall (seen in the bet history), so a bet needs a
+        real edge and a payout of at least VALUE_MIN_PAYOUT. The stake grows with the edge.
+        """
+        total_users = sum(o.get("total_users", 0) or 0 for o in outcomes)
+        total_points = sum(o.get("total_points", 0) or 0 for o in outcomes)
+        if total_users < VALUE_MIN_VOTERS or not total_points:
+            logger.info(f"Prediction on {channel_name}: {total_users} voters, too few for VALUE -> SKIPPED")
+            return None, None
+        best, best_ev, best_kelly, best_payout = None, 0.0, 0.0, 0.0
+        for o in outcomes:
+            pts = o.get("total_points", 0) or 0
+            if not pts:
+                continue
+            chance = ((o.get("total_users", 0) or 0) + 1) / (total_users + len(outcomes))  # smoothed vote share
+            payout = total_points / pts  # returned per point staked, stake included
+            ev = chance * payout - 1
+            if payout >= VALUE_MIN_PAYOUT and ev >= VALUE_MIN_EDGE and ev > best_ev:
+                best, best_ev, best_payout = o, ev, payout
+                best_kelly = ev / (payout - 1)
+        if best is None:
+            logger.info(f"Prediction on {channel_name}: no outcome pays enough for its chance -> SKIPPED")
+            return None, None
+        logger.info(
+            f"Prediction on {channel_name}: VALUE bet on '{best.get('title', '')}' "
+            f"(payout {best_payout:.2f}x, edge {best_ev * 100:.0f}%)"
+        )
+        return best, {"edge": round(best_ev, 3), "stake_fraction": best_kelly * VALUE_KELLY_SHARE}
+
+    def _calc_amount(self, balance: int, cfg: dict, diag: dict | None = None) -> int:
+        if diag and "stake_fraction" in diag:  # VALUE: stake follows the edge, capped by the max bet
+            amount = min(int(balance * diag["stake_fraction"]), cfg["bet_max_points"])
+            return amount if 10 <= amount <= balance else 0
         amount = int(balance * cfg["bet_percentage"] / 100)
         amount = min(amount, cfg["bet_max_points"])
         amount = max(amount, 10)  # Twitch minimum is 10 channel points
@@ -288,7 +329,7 @@ class PredictionService:
             if balance < cfg["bet_minimum_points"]:
                 logger.info(f"Prediction {event_id}: balance {balance} < minimum {cfg['bet_minimum_points']}, skipping")
                 return
-            amount = self._calc_amount(balance, cfg)
+            amount = self._calc_amount(balance, cfg, smart_diag)
             if amount <= 0:
                 return
             transaction_id = str(uuid.uuid4())
@@ -348,9 +389,21 @@ class PredictionService:
             "points_won": 0,
         }
         if smart_diag:
-            entry["top_pct"] = smart_diag["top_pct"]
-            entry["second_pct"] = smart_diag["second_pct"]
-            entry["gap"] = smart_diag["gap"]
+            entry.update({k: smart_diag[k] for k in ("top_pct", "second_pct", "gap", "edge") if k in smart_diag})
+        # the market at bet time, so strategies can be compared on losses too (payout incl. stake)
+        total_points = sum(o.get("total_points", 0) or 0 for o in event.get("outcomes", []))
+        total_users = sum(o.get("total_users", 0) or 0 for o in event.get("outcomes", []))
+        entry["market"] = [
+            {
+                "id": o.get("id", ""),
+                "users": o.get("total_users", 0) or 0,
+                "points": o.get("total_points", 0) or 0,
+            }
+            for o in event.get("outcomes", [])
+        ]
+        if outcome.get("total_points"):
+            entry["payout"] = round(total_points / outcome["total_points"], 3)
+        entry["voters"] = total_users
         hist.append(entry)
         if len(hist) > MAX_HISTORY:
             hist = hist[-MAX_HISTORY:]

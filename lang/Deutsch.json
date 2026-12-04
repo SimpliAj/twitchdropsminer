@@ -376,7 +376,8 @@
         "col_bet_pct": "Einsatz %",
         "col_max_pts": "Max. Pkt.",
         "col_min_balance": "Min. Guth.",
-        "col_delay": "Verz. (s)"
+        "col_delay": "Verz. (s)",
+        "strategy_value": "VALUE (setzt nur, wenn die Quote die Chance übertrifft)"
       },
       "campaign_end_notification": "⏰ Kampagne endet in ~{hours} h",
       "discord_health_webhook_label": "Health-Alarm-Webhook:",

@@ -538,6 +538,7 @@
                                         <label class="settings-row">
                                             <span class="settings-row-label" data-i18n="gui.settings.predictions.strategy">Strategy</span>
                                             <select id="set-bet-strategy" onchange="saveSettings()" class="settings-select">
+                                                <option value="VALUE" data-i18n="gui.settings.predictions.strategy_value">VALUE (only bets where the payout beats the odds)</option>
                                                 <option value="SMART" data-i18n="gui.settings.predictions.strategy_smart">SMART (crowd favourite, skips close calls)</option>
                                                 <option value="PERCENTAGE" data-i18n="gui.settings.predictions.strategy_percentage">PERCENTAGE (most points wagered)</option>
                                                 <option value="HIGH_ODDS" data-i18n="gui.settings.predictions.strategy_high_odds">HIGH_ODDS (highest payout)</option>
@@ -1161,6 +1162,7 @@
                             <table class="help-table">
                                 <thead><tr><th>Strategy</th><th>How it picks an outcome</th></tr></thead>
                                 <tbody>
+                                    <tr><td><strong>VALUE</strong></td><td>Compares the vote split (how many people back a side) with the payout (where the points are). Bets only when a side pays clearly more than its chance, never on favourites paying under 1.3×, and needs at least 10 voters. The stake grows with the edge (quarter Kelly) up to your max bet; small edges get small bets, so many predictions are skipped on purpose.</td></tr>
                                     <tr><td><strong>SMART</strong></td><td>Bets on the crowd favourite (the outcome with the most voters), but only if it leads the runner-up by at least the configured <strong>Bet Gap %</strong> of the vote — otherwise the prediction is skipped.</td></tr>
                                     <tr><td><strong>PERCENTAGE</strong></td><td>Bets on the outcome with the most points wagered so far. Skips predictions nobody has wagered on yet.</td></tr>
                                     <tr><td><strong>HIGH_ODDS</strong></td><td>Bets on the outcome that would pay the most per point (the least points wagered, but at least some). Skips predictions nobody has wagered on yet.</td></tr>
