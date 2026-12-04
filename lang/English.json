@@ -430,6 +430,10 @@
       "sub_only": "🔒 Sub only",
       "sub_only_title": "Needs a channel subscription — can't be earned by watching",
       "filters": {
+        "button": "Filters",
+        "group_status": "Status",
+        "group_show": "Show",
+        "group_reward": "Reward type",
         "active": "Active",
         "not_linked": "Not Linked",
         "upcoming": "Upcoming",
@@ -439,7 +443,7 @@
         "badge": "Badge",
         "emote": "Emote",
         "other": "Other",
-        "clear": "Clear Filters",
+        "clear": "Reset",
         "search_placeholder": "Type to search games...",
         "sub_drops": "Show sub drops",
         "sub_drops_title": "Also show campaigns whose drops need a Twitch subscription (they can't be earned by watching)",
@@ -586,6 +590,7 @@
       "account_added": "Account \"{label}\" added, miner restarting for login..."
     },
     "analytics": {
+      "tabs": { "drops": "Drops", "cp": "Channel Points", "pred": "Predictions" },
       "stats_header": "Drop Statistics",
       "total_claims": "Total Claims",
       "games_label": "Games",

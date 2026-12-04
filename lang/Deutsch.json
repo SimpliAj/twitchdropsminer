@@ -140,6 +140,10 @@
       "no_campaigns": "Noch keine Kampagnen geladen...",
       "claimed_drops": "abgeholt",
       "filters": {
+        "button": "Filter",
+        "group_status": "Status",
+        "group_show": "Anzeigen",
+        "group_reward": "Belohnungstyp",
         "active": "Aktiv",
         "not_linked": "Nicht Verbunden",
         "upcoming": "Kommend",
@@ -149,7 +153,7 @@
         "badge": "Abzeichen",
         "emote": "Emote",
         "other": "Andere",
-        "clear": "Filter löschen",
+        "clear": "Zurücksetzen",
         "search_placeholder": "Spiele suchen...",
         "sub_drops": "Abo-Drops einblenden",
         "sub_drops_title": "Auch Kampagnen anzeigen, deren Drops ein Twitch-Abo erfordern (durch Zuschauen nicht verdienbar)",
@@ -541,6 +545,7 @@
       "account_added": "Konto \"{label}\" hinzugefügt, Miner startet zur Anmeldung neu..."
     },
     "analytics": {
+      "tabs": { "drops": "Drops", "cp": "Kanalpunkte", "pred": "Vorhersagen" },
       "stats_header": "Drop-Statistiken",
       "total_claims": "Erhaltene Drops gesamt",
       "games_label": "Spiele",

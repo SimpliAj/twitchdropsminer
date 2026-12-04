@@ -1184,25 +1184,38 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
     box-shadow: var(--shadow-card);
 }
 
-.filter-controls { display: flex; flex-direction: column; gap: 15px; }
-.filter-checkboxes { display: flex; flex-wrap: wrap; gap: 15px; align-items: center; }
+.inv-bar { display: flex; gap: 8px; align-items: center; }
+.inv-bar .game-dropdown-container { flex: 1; min-width: 0; }
+.inv-bar #inventory-game-search { width: 100%; box-sizing: border-box; }
+.inv-sort { width: auto; max-width: 150px; padding: 4px 8px; flex: 0 1 auto; }
+.inv-filter-wrap { position: relative; flex: 0 0 auto; }
+.inv-filter-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.inv-filter-count { min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--ore); color: var(--on-accent); font-size: 12px; line-height: 18px; text-align: center; }
+.inv-view-toggle { flex: 0 0 auto; position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--seam); border-radius: var(--r-sm); background: var(--panel-raised); color: var(--ink-dim); cursor: pointer; }
+.inv-view-toggle input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.inv-view-toggle:hover { color: var(--ink); }
+.inv-view-toggle:has(input:checked) { background: var(--ore); border-color: var(--ore); color: var(--on-accent); }
+.inv-view-toggle:has(input:focus-visible) { outline: 2px solid var(--ore); outline-offset: 2px; }
+.inv-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 600; width: 300px; max-height: 70vh; overflow-y: auto; padding: 12px 14px; background: var(--panel); border: 1px solid var(--seam); border-radius: var(--r-lg); box-shadow: var(--shadow-card), 0 12px 32px rgba(0,0,0,.35); }
+.inv-pop[hidden], .inv-pop-backdrop[hidden], .inv-filter-count[hidden] { display: none; }
+.inv-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.inv-pop-actions { display: flex; gap: 6px; }
+.inv-pop-group { border: 0; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.inv-pop-group legend { padding: 0; margin-bottom: 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); }
+.inv-pop-group .filter-checkbox span { font-size: 14px; }
 .filter-checkbox { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
 .filter-checkbox input[type="checkbox"] { cursor: pointer; width: 16px; height: 16px; accent-color: var(--ore); }
 .filter-checkbox span { font-size: 14px; color: var(--ink); }
 
-.filter-search { display: flex; gap: 10px; align-items: center; }
 .game-dropdown-container { position: relative; flex: 1; min-width: 0; }
-/* Empty tag list shouldn't reserve its margin -- otherwise the search input
-   sits lower than the Clear Filters button next to it and the row looks
-   misaligned whenever no game tags are selected (the common case). */
-.game-tags-display { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; min-height: 0; }
-.game-tags-display:empty { margin-bottom: 0; }
+.game-tags-display { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 0; }
+.game-tags-display:empty { margin-top: 0; }
 
-/* Keep the search field + Clear Filters button from stretching edge-to-edge
-   on wide screens -- otherwise the button ends up pinned far past where the
-   checkbox row above it naturally ends, which reads as misaligned. */
-@media (min-width: 901px) {
-    .filter-search { max-width: 720px; }
+@media (max-width: 600px) {
+    .inv-sort { max-width: 110px; }
+    .inv-pop-backdrop { position: fixed; inset: 0; z-index: 1190; background: rgba(0,0,0,.5); }
+    .inv-pop { position: fixed; z-index: 1200; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 80vh; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+    .inv-pop-group .filter-checkbox { min-height: 36px; }
 }
 
 .game-tag {
@@ -1238,10 +1251,6 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
     transition: background 0.2s;
 }
 .game-tag-remove:hover { background: rgba(0,0,0,0.15); }
-
-/* Match the Clear Filters button's vertical padding to the search input's so
-   the two sit at the same height in the .filter-search row. */
-.filter-search > .small-btn { padding: 10px 16px; flex-shrink: 0; }
 
 #inventory-game-search {
     width: 100%;
@@ -2419,6 +2428,11 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
 .analytics-chart-col { grid-column: 2; grid-row: 2; min-width: 0; }
 .analytics-pred-full { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
 
+.analytics-panel[hidden] { display: none; }
+.analytics-panel:focus { outline: none; }
+@media (min-width: 769px) {
+    .analytics-panel > .panel { grid-row: 1; }
+}
 .chart-canvas-wrap { position: relative; height: 280px; }
 
 .range-btn { background: var(--panel-raised); border: 1px solid var(--seam); color: var(--ink-dim); padding: 4px 10px; border-radius: var(--r-sm); cursor: pointer; font-size: .82rem; font-family: var(--font-mono); }
@@ -2757,15 +2771,10 @@ body.dark-mode .tab-button.active { color: var(--glitch-glow); }
     .conn-text { display: none; }
 
     .inventory-filters { padding: 8px; }
-    .filter-checkboxes { gap: 6px; flex-wrap: wrap; }
-    .filter-checkbox { font-size: 12px; gap: 4px; }
-    .filter-separator { display: none; }
     #inventory-game-search { font-size: 13px; }
     /* Stack search input above Clear Filters instead of squeezing them into
        one row -- side by side, the button's white-space:nowrap label forces
        the search field down to a sliver, truncating its placeholder text. */
-    .filter-search { flex-direction: column; align-items: stretch; }
-    .filter-search > .small-btn { width: 100%; }
 
     .campaign-card { border-radius: var(--r-md); }
     .campaign-header { flex-wrap: wrap; gap: 8px; }

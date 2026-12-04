@@ -245,8 +245,35 @@
         <!-- Inventory Tab -->
         <div id="inventory-tab" class="tab-content">
             <div class="inventory-filters">
-                <div class="filter-controls">
-                    <div class="filter-checkboxes">
+                <div class="inv-bar">
+                    <div class="game-dropdown-container">
+                        <input type="text" id="inventory-game-search" placeholder="Type to search games..." data-i18n-placeholder="gui.inventory.filters.search_placeholder"
+                            autocomplete="off" />
+                        <div class="game-dropdown-list" id="game-dropdown-list">
+                            <!-- Dropdown options will appear here -->
+                        </div>
+                    </div>
+                    <select id="inventory-sort" class="settings-input inv-sort" title="Sort campaigns">
+                        <option value="default" data-i18n="gui.inventory.sort_default">Default order</option>
+                        <option value="ending" data-i18n="gui.inventory.sort_ending">Ending soon</option>
+                        <option value="progress" data-i18n="gui.inventory.sort_progress">Almost done</option>
+                    </select>
+                    <div class="inv-filter-wrap">
+                        <button type="button" id="inventory-filter-btn" class="small-btn inv-filter-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="inventory-filter-pop">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M7 12h10M10 18h4"/></svg>
+                            <span data-i18n="gui.inventory.filters.button">Filters</span><span id="inventory-filter-count" class="inv-filter-count" hidden></span>
+                        </button>
+                        <div class="inv-pop-backdrop" id="inventory-filter-backdrop" hidden></div>
+                        <div class="inv-pop" id="inventory-filter-pop" role="dialog" aria-label="Inventory filters" data-i18n-aria-label="gui.inventory.filters.button" hidden>
+                            <div class="inv-pop-head">
+                                <strong data-i18n="gui.inventory.filters.button">Filters</strong>
+                                <span class="inv-pop-actions">
+                                    <button id="clear-filters-btn" type="button" class="small-btn">Reset</button>
+                                    <button type="button" id="inventory-filter-close" class="small-btn" aria-label="Close">&#x2715;</button>
+                                </span>
+                            </div>
+                            <fieldset class="inv-pop-group">
+                                <legend data-i18n="gui.inventory.filters.group_status">Status</legend>
                         <label class="filter-checkbox">
                             <input type="checkbox" id="filter-active" />
                             <span>Active</span>
@@ -267,8 +294,11 @@
                             <input type="checkbox" id="filter-finished" />
                             <span>Finished</span>
                         </label>
-                        <input type="checkbox" id="filter-upcoming" style="display:none" />
-                        <label class="filter-checkbox" title="Also show campaigns whose drops need a Twitch subscription (they can't be earned by watching)" data-i18n-title="gui.inventory.filters.sub_drops_title">
+                                <input type="checkbox" id="filter-upcoming" style="display:none" />
+                            </fieldset>
+                            <fieldset class="inv-pop-group">
+                                <legend data-i18n="gui.inventory.filters.group_show">Show</legend>
+                        <label class="filter-checkbox" title="Also show campaigns whose drops need a Twitch subscription (they can&#39;t be earned by watching)" data-i18n-title="gui.inventory.filters.sub_drops_title">
                             <input type="checkbox" id="filter-sub-drops" />
                             <span data-i18n="gui.inventory.filters.sub_drops">Show sub drops</span>
                         </label>
@@ -276,14 +306,9 @@
                             <input type="checkbox" id="filter-ignored" checked />
                             <span data-i18n="gui.inventory.filters.show_ignored">Show ignored</span>
                         </label>
-                        <select id="inventory-sort" class="settings-input" style="width:auto;margin-left:10px;padding:4px 8px" title="Sort campaigns">
-                            <option value="default" data-i18n="gui.inventory.sort_default">Default order</option>
-                            <option value="ending" data-i18n="gui.inventory.sort_ending">Ending soon</option>
-                            <option value="progress" data-i18n="gui.inventory.sort_progress">Almost done</option>
-                        </select>
-                        <div class="filter-separator"
-                            style="width: 1px; height: 24px; background: var(--border-color); margin: 0 10px;">
-                        </div>
+                            </fieldset>
+                            <fieldset class="inv-pop-group">
+                                <legend data-i18n="gui.inventory.filters.group_reward">Reward type</legend>
                         <label class="filter-checkbox" title="Direct Entitlement (Game Item)" data-i18n-title="gui.inventory.filters.item_title">
                             <input type="checkbox" id="filter-benefit-item" checked />
                             <span>Item</span>
@@ -300,27 +325,16 @@
                             <input type="checkbox" id="filter-benefit-other" checked />
                             <span>Other</span>
                         </label>
-                        <div class="filter-separator"
-                            style="width: 1px; height: 24px; background: var(--border-color); margin: 0 10px;">
+                            </fieldset>
                         </div>
-                        <label class="filter-checkbox" title="Show campaigns as compact horizontal rows instead of cards" data-i18n-title="gui.inventory.filters.list_view_title">
-                            <input type="checkbox" id="inventory-list-view" />
-                            <span data-i18n="gui.inventory.filters.list_view">List View</span>
-                        </label>
                     </div>
-                    <div class="filter-search">
-                        <div class="game-dropdown-container">
-                            <div class="game-tags-display" id="selected-game-tags">
-                                <!-- Selected game tags will appear here -->
-                            </div>
-                            <input type="text" id="inventory-game-search" placeholder="Type to search games..." data-i18n-placeholder="gui.inventory.filters.search_placeholder"
-                                autocomplete="off" />
-                            <div class="game-dropdown-list" id="game-dropdown-list">
-                                <!-- Dropdown options will appear here -->
-                            </div>
-                        </div>
-                        <button id="clear-filters-btn" class="small-btn">Clear Filters</button>
-                    </div>
+                    <label class="inv-view-toggle" title="Show campaigns as compact horizontal rows instead of cards" data-i18n-title="gui.inventory.filters.list_view_title">
+                        <input type="checkbox" id="inventory-list-view" aria-label="List View" data-i18n-aria-label="gui.inventory.filters.list_view" />
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                    </label>
+                </div>
+                <div class="game-tags-display" id="selected-game-tags">
+                    <!-- Selected game tags will appear here -->
                 </div>
             </div>
             <div class="inventory-grid" id="inventory-grid">
@@ -868,7 +882,12 @@
 
         <!-- Analytics Tab (Stats + Channel Points + History) -->
         <div id="analytics-tab" class="tab-content">
-            <div class="analytics-layout">
+            <div class="settings-nav analytics-nav" id="analytics-nav" role="tablist" aria-label="Analytics sections">
+                <button type="button" role="tab" class="settings-nav-btn" id="analytics-tab-drops" aria-controls="analytics-panel-drops" aria-selected="false" tabindex="-1" data-panel="drops" data-i18n="gui.analytics.tabs.drops">Drops</button>
+                <button type="button" role="tab" class="settings-nav-btn" id="analytics-tab-cp" aria-controls="analytics-panel-cp" aria-selected="false" tabindex="-1" data-panel="cp" data-i18n="gui.analytics.tabs.cp">Channel Points</button>
+                <button type="button" role="tab" class="settings-nav-btn" id="analytics-tab-pred" aria-controls="analytics-panel-pred" aria-selected="false" tabindex="-1" data-panel="pred" data-i18n="gui.analytics.tabs.pred">Predictions</button>
+            </div>
+            <div class="analytics-layout analytics-panel" role="tabpanel" id="analytics-panel-drops" aria-labelledby="analytics-tab-drops" tabindex="0" hidden>
 
                 <!-- TOP LEFT: Statistics -->
                 <section class="panel analytics-stats-col">
@@ -908,6 +927,9 @@
                     <div id="history-pager"></div>
                 </section>
 
+            </div>
+            <div class="analytics-layout analytics-panel" role="tabpanel" id="analytics-panel-cp" aria-labelledby="analytics-tab-cp" tabindex="0" hidden>
+
                 <!-- Channel Points ranking -->
                 <section class="panel analytics-cp-col">
                     <div class="cp-header-row" style="margin-bottom:8px;">
@@ -941,6 +963,9 @@
                         <canvas id="analytics-chart"></canvas>
                     </div>
                 </section>
+
+            </div>
+            <div class="analytics-layout analytics-panel" role="tabpanel" id="analytics-panel-pred" aria-labelledby="analytics-tab-pred" tabindex="0" hidden>
 
                 <!-- Predictions History -->
                 <section class="panel analytics-pred-full">

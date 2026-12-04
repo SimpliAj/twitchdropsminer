@@ -1534,6 +1534,45 @@ function campaignMatchesFilters(campaign, filters) {
 }
 
 
+// Defaults match clearInventoryFilters() / the settings loader (not-linked off, ignored on).
+const INVENTORY_FILTER_DEFAULTS = {
+    'filter-active': false, 'filter-linked': false, 'filter-not-linked': false, 'filter-expired': false,
+    'filter-finished': false, 'filter-sub-drops': false, 'filter-ignored': true,
+    'filter-benefit-item': true, 'filter-benefit-badge': true, 'filter-benefit-emote': true, 'filter-benefit-other': true,
+};
+function updateInventoryFilterCount() {
+    const n = Object.entries(INVENTORY_FILTER_DEFAULTS)
+        .filter(([id, def]) => { const el = document.getElementById(id); return el && el.checked !== def; }).length;
+    const badge = document.getElementById('inventory-filter-count');
+    if (badge) { badge.textContent = n; badge.hidden = n === 0; }
+}
+
+function initInventoryFilterPopover() {
+    const btn = document.getElementById('inventory-filter-btn');
+    const pop = document.getElementById('inventory-filter-pop');
+    const backdrop = document.getElementById('inventory-filter-backdrop');
+    if (!btn || !pop) return;
+    const setOpen = (open, refocus) => {
+        pop.hidden = !open;
+        backdrop.hidden = !open;
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) pop.querySelector('input, button')?.focus();
+        else if (refocus) btn.focus();
+    };
+    btn.addEventListener('click', () => setOpen(pop.hidden));
+    document.getElementById('inventory-filter-close').addEventListener('click', () => setOpen(false, true));
+    backdrop.addEventListener('click', () => setOpen(false));
+    document.addEventListener('click', e => {
+        if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !pop.hidden) setOpen(false, true);
+    });
+    pop.addEventListener('change', updateInventoryFilterCount);
+    document.getElementById('clear-filters-btn').addEventListener('click', updateInventoryFilterCount);
+    updateInventoryFilterCount();
+}
+
 function onInventoryFilterChange() {
     // Save filter state to settings and re-render inventory
     saveSettings();
@@ -2293,6 +2332,7 @@ function updateSettingsUI(settings) {
         if (document.getElementById('filter-benefit-other')) document.getElementById('filter-benefit-other').checked = settings.inventory_filters.show_benefit_other !== false;
         if (document.getElementById('filter-sub-drops')) document.getElementById('filter-sub-drops').checked = settings.inventory_filters.show_sub_drops || false;
         if (document.getElementById('filter-ignored')) document.getElementById('filter-ignored').checked = settings.inventory_filters.show_ignored !== false;
+        updateInventoryFilterCount();
     }
 
     // Restore mining benefit filters
@@ -5116,7 +5156,7 @@ function switchTab(tabName) {
     document.getElementById('page-title').textContent =
         (activeButton.querySelector('.tab-label') || activeButton).textContent;
     closeSidebar();
-    if (tabName === 'analytics') { loadStats(); loadDropHistory(); loadPredictions(); initAnalyticsTab(); }
+    if (tabName === 'analytics') { loadStats(); loadDropHistory(); loadPredictions(); initAnalyticsTab(); if (analyticsChart) analyticsChart.resize(); }
     if (tabName === 'inventory' || tabName === 'settings') {
         if (Object.keys(state.campaigns).length === 0) reloadCampaigns();
     }
@@ -5152,6 +5192,50 @@ function showSettingsPanel(name, { focus = false, scroll = true } = {}) {
     setIntegrityPolling(name === 'system');
     if (name === 'games') refreshDailyWatchStatus();
     if (scroll) window.scrollTo(0, 0);
+}
+
+// Analytics sub-tabs: same pattern as Settings.
+const ANALYTICS_PANEL_KEY = 'tdm_analytics_panel';
+function showAnalyticsPanel(name, { focus = false } = {}) {
+    const buttons = [...document.querySelectorAll('#analytics-nav .settings-nav-btn')];
+    if (!buttons.some(b => b.dataset.panel === name)) name = 'drops';
+    buttons.forEach(b => {
+        const on = b.dataset.panel === name;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
+        if (on) {
+            if (focus) b.focus();
+            b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+    });
+    try { localStorage.setItem(ANALYTICS_PANEL_KEY, name); } catch (e) { /* storage unavailable */ }
+    // A chart created while its panel was hidden has no size yet.
+    if (name === 'cp' && analyticsChart) analyticsChart.resize();
+}
+
+function initAnalyticsNav() {
+    const nav = document.getElementById('analytics-nav');
+    if (!nav) return;
+    nav.addEventListener('click', e => {
+        const b = e.target.closest('.settings-nav-btn');
+        if (b) showAnalyticsPanel(b.dataset.panel);
+    });
+    nav.addEventListener('keydown', e => {
+        const buttons = [...nav.querySelectorAll('.settings-nav-btn')];
+        const i = buttons.findIndex(b => b.getAttribute('aria-selected') === 'true');
+        let j = null;
+        if (e.key === 'ArrowRight') j = (i + 1) % buttons.length;
+        else if (e.key === 'ArrowLeft') j = (i - 1 + buttons.length) % buttons.length;
+        else if (e.key === 'Home') j = 0;
+        else if (e.key === 'End') j = buttons.length - 1;
+        if (j === null) return;
+        e.preventDefault();
+        showAnalyticsPanel(buttons[j].dataset.panel, { focus: true });
+    });
+    let saved = null;
+    try { saved = localStorage.getItem(ANALYTICS_PANEL_KEY); } catch (e) { /* storage unavailable */ }
+    showAnalyticsPanel(saved || 'drops');
 }
 
 function initSettingsNav() {
@@ -5317,6 +5401,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     initSettingsNav();
+    initAnalyticsNav();
 
     // Tab switching
     document.querySelectorAll('.tab-button').forEach(button => {
@@ -5405,6 +5490,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('filter-sub-drops')?.addEventListener('change', onInventoryFilterChange);
     document.getElementById('filter-ignored')?.addEventListener('change', onInventoryFilterChange);
     document.getElementById('clear-filters-btn').addEventListener('click', clearInventoryFilters);
+    initInventoryFilterPopover();
 
     // Mobile Help "Contents" sheet: close it once a topic link is tapped so
     // it doesn't stay open covering the article after jumping to a section.
