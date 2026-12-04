@@ -427,7 +427,9 @@
       "loading": "Laden...",
       "update_available": "Update verfügbar:",
       "update_title": "Klicken, um das Update herunterzuladen",
-      "support": "Support"
+      "support": "Support",
+      "changelog_error": "Changelog konnte nicht geladen werden. Siehe https://github.com/SimpliAj/twitchdropsminer/releases",
+      "changelog_latest": "(neuestes Release)"
     },
     "badges": {
       "manual": {

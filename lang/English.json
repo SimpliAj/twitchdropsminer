@@ -356,7 +356,9 @@
       "loading": "Loading...",
       "update_available": "Update Available:",
       "update_title": "Click to download update",
-      "support": "Support"
+      "support": "Support",
+      "changelog_error": "Could not load the changelog. See https://github.com/SimpliAj/twitchdropsminer/releases",
+      "changelog_latest": "(latest release)"
     },
     "badges": {
       "manual": {

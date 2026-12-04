@@ -7121,6 +7121,33 @@ function pollDesktopUpdate(pre, um, installBtn, cancelBtn) {
     }, 1500);
 }
 
+// Footer version → changelog of the running version (latest release if this one isn't published yet)
+async function showChangelog() {
+    const ver = (document.getElementById('current-version')?.textContent || '').trim().replace(/^v/, '');
+    const um = state.translations?.gui?.update_modal || {};
+    const repo = 'https://api.github.com/repos/SimpliAj/twitchdropsminer/releases';
+    let rel = null;
+    try {
+        let r = await fetch(`${repo}/tags/v${encodeURIComponent(ver)}`);
+        if (!r.ok) r = await fetch(`${repo}/latest`);
+        if (r.ok) rel = await r.json();
+    } catch (_) {}
+    const text = rel?.body || tr('gui.footer.changelog_error', 'Could not load the changelog. See https://github.com/SimpliAj/twitchdropsminer/releases');
+    const pre = showUpdateModal(text, true, null);
+    const box = document.getElementById('update-log-modal')?.firstElementChild;
+    if (box) {
+        box.firstElementChild.textContent = rel
+            ? `📋 ${rel.tag_name}${rel.tag_name !== 'v' + ver ? ' ' + tr('gui.footer.changelog_latest', '(latest release)') : ''}`
+            : '📋 Changelog';
+        const buttons = box.querySelectorAll('button');
+        if (buttons.length >= 2) {
+            buttons[buttons.length - 1].remove();  // no install button: this only shows the notes
+            buttons[0].textContent = um.close || 'Close';
+        }
+    }
+    return pre;
+}
+
 function showUpdateModal(text, withInstallBtn, latestVersion, installType) {
     const um = state.translations?.gui?.update_modal || {};
     document.getElementById('update-log-modal')?.remove();
