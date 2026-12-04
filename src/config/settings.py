@@ -21,6 +21,7 @@ class InventoryFilters(TypedDict):
     show_linked: bool
     show_not_linked: bool
     show_sub_drops: bool
+    show_ignored: bool
     show_upcoming: bool
 
 
@@ -43,6 +44,7 @@ default_settings = {
         "show_expired": False,
         "show_finished": False,
         "show_sub_drops": False,
+        "show_ignored": True,
         "show_linked": False,
         "show_not_linked": False,
         "show_upcoming": True,

@@ -846,6 +846,7 @@ function campaignIsMined(c) {
     const name = (c.game_name || '').toLowerCase();
     if ((state.settings.ignored_campaign_ids || []).includes(c.id)) return false;
     if ((state.settings.auto_add_excluded_games || []).some(g => g.toLowerCase() === name)) return false;
+    if (c._keepWatch) return true;  // inventory filter: only ignored/blacklisted count, not skipped
     const watch = state.settings.games_to_watch || [];
     return watch.length === 0 || watch.some(g => g.toLowerCase() === name);
 }
@@ -1442,6 +1443,7 @@ function getInventoryFilters() {
         show_benefit_emote: document.getElementById('filter-benefit-emote')?.checked !== false,
         show_benefit_other: document.getElementById('filter-benefit-other')?.checked !== false,
         show_sub_drops: document.getElementById('filter-sub-drops')?.checked || false,
+        show_ignored: document.getElementById('filter-ignored')?.checked !== false,
     };
 }
 
@@ -1461,6 +1463,9 @@ function getCampaignStatus(campaign) {
 function campaignMatchesFilters(campaign, filters) {
     // Calculate "finished" status: all drops claimed
     const isFinished = campaign.total_drops > 0 && campaign.claimed_drops === campaign.total_drops;
+
+    // ignored campaigns and blacklisted games can be hidden
+    if (filters.show_ignored === false && !campaignIsMined({ ...campaign, _keepWatch: true })) return false;
 
     // Always hide finished campaigns unless explicitly shown (fix #52)
     if (!filters.show_finished && isFinished) return false;
@@ -2287,6 +2292,7 @@ function updateSettingsUI(settings) {
         if (document.getElementById('filter-benefit-emote')) document.getElementById('filter-benefit-emote').checked = settings.inventory_filters.show_benefit_emote !== false;
         if (document.getElementById('filter-benefit-other')) document.getElementById('filter-benefit-other').checked = settings.inventory_filters.show_benefit_other !== false;
         if (document.getElementById('filter-sub-drops')) document.getElementById('filter-sub-drops').checked = settings.inventory_filters.show_sub_drops || false;
+        if (document.getElementById('filter-ignored')) document.getElementById('filter-ignored').checked = settings.inventory_filters.show_ignored !== false;
     }
 
     // Restore mining benefit filters
@@ -5397,6 +5403,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('filter-benefit-emote').addEventListener('change', onInventoryFilterChange);
     document.getElementById('filter-benefit-other').addEventListener('change', onInventoryFilterChange);
     document.getElementById('filter-sub-drops')?.addEventListener('change', onInventoryFilterChange);
+    document.getElementById('filter-ignored')?.addEventListener('change', onInventoryFilterChange);
     document.getElementById('clear-filters-btn').addEventListener('click', clearInventoryFilters);
 
     // Mobile Help "Contents" sheet: close it once a topic link is tapped so

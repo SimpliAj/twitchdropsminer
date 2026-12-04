@@ -157,7 +157,8 @@
         "unverified_links": "Unbestätigte Verknüpfungen minen",
         "unverified_links_title": "Auch Kampagnen minen, deren Konto-Verknüpfungsstatus Twitch nicht mehr meldet. Nur für Spiele aktivieren, die Sie wirklich verknüpft haben.",
         "list_view": "Listenansicht",
-        "list_view_title": "Kampagnen als kompakte Zeilen statt als Karten anzeigen"
+        "list_view_title": "Kampagnen als kompakte Zeilen statt als Karten anzeigen",
+        "show_ignored": "Ignorierte zeigen"
       },
       "filter_linked": "Verknüpft",
       "no_campaigns_filtered": "Keine Kampagnen entsprechen den aktuellen Filtern.",

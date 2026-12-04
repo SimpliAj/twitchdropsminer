@@ -447,7 +447,8 @@
         "unverified_links": "Mine unverified links",
         "unverified_links_title": "Also mine campaigns whose account-link state Twitch no longer reports. Only enable this for games you have actually linked.",
         "list_view": "List View",
-        "list_view_title": "Show campaigns as compact horizontal rows instead of cards"
+        "list_view_title": "Show campaigns as compact horizontal rows instead of cards",
+        "show_ignored": "Show ignored"
       },
       "filter_linked": "Linked",
       "no_campaigns_filtered": "No campaigns match the current filters.",
