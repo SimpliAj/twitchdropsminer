@@ -45,7 +45,10 @@ CURRENT_VERSION=$(grep -oP '__version__ = "\K[^"]+' src/version.py)
 echo "Current version: $CURRENT_VERSION"
 echo "Target version:  $VERSION"
 
-.github/scripts/validate_semver.sh "$VERSION" ">$CURRENT_VERSION" >/dev/null
+# the version may already be bumped on main (pre-release testing on the Pi); it just mustn't be tagged yet
+if [ "$VERSION" != "$CURRENT_VERSION" ]; then
+  .github/scripts/validate_semver.sh "$VERSION" ">$CURRENT_VERSION" >/dev/null
+fi
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "Error: working tree is not clean, commit or stash changes first" >&2
@@ -75,7 +78,7 @@ echo "__version__ = \"$VERSION\"" > src/version.py
 sed -i "s/^version = \"[^\"]*\"\(.*\)/version = \"$VERSION\"\1/" pyproject.toml
 
 git add src/version.py pyproject.toml
-git commit -m "chore: bump version to $VERSION"
+git diff --cached --quiet || git commit -m "chore: bump version to $VERSION"
 git tag "$TAG"
 
 git push origin main
