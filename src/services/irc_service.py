@@ -92,8 +92,12 @@ class IRCService:
         ping_task = asyncio.create_task(self._ping_loop())
         try:
             while self._running:
-                line = await asyncio.wait_for(self._reader.readline(), timeout=PING_INTERVAL + 60)
-                line = line.decode(errors="ignore").strip()
+                raw = await asyncio.wait_for(self._reader.readline(), timeout=PING_INTERVAL + 60)
+                if not raw:
+                    # EOF: Twitch closed the connection. readline() now returns b"" at once forever,
+                    # so looping on it would spin without yielding and freeze the whole miner.
+                    raise ConnectionError("IRC connection closed by server")
+                line = raw.decode(errors="ignore").strip()
                 if not line:
                     continue
                 if line.startswith("PING"):
